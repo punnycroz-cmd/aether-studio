@@ -1,42 +1,8 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { SiteNav } from '../components/SiteNav';
-
-const MODELS = [
-  'Aether Synthesis v4.2',
-  'Ghibli Cinematic',
-  'Epic Concept Art',
-  'Flux Realism',
-  'Gothic Ink',
-  'Hyper Anime',
-  'Fantasy Epic',
-  'Fur & Fauna',
-  'Glitch Core',
-];
-
-const MATRIX_MODELS = [
-  'Aether Synthesis v4.2',
-  'Ghibli Cinematic',
-  'Epic Concept Art',
-  'Flux Realism',
-  'Gothic Ink',
-  'Hyper Anime',
-];
-
-const ASPECT_RATIOS = [
-  { label: '1:1',  w: 14, h: 14 },
-  { label: '4:3',  w: 18, h: 13 },
-  { label: '16:9', w: 20, h: 11 },
-  { label: '9:16', w: 11, h: 18 },
-  { label: '21:9', w: 22, h: 9  },
-];
-
-const SAMPLE_OUTPUTS = [
-  'gallery-landscape.png',
-  'gallery-portrait.png',
-  'gallery-architectural.png',
-  'vault-gallery.png',
-];
+import { useAuth } from '../hooks/useAuth';
+import { apiFetch, DAY_MODELS, STAR_MODELS, ASPECT_CHOICES, QUALITY_CHOICES } from '../lib/api';
 
 const ORACLE_PROMPTS = [
   'A crystalline sorceress floating above an ancient library, emerald spell light cascading through stained glass, ultra-detailed anime, 8k',
@@ -56,29 +22,136 @@ const ORACLE_PROMPTS = [
   'Clockwork sky-city suspended in clouds, steampunk meets fantasy, aerial view, intricate details',
 ];
 
+interface GeneratedImage {
+  url?: string;
+  r2_url?: string;
+  status?: string;
+}
+
+interface JobResult {
+  status: 'pending' | 'processing' | 'done' | 'failed';
+  images?: GeneratedImage[];
+  result?: { image_urls?: string[] };
+  error?: string;
+  prompt?: string;
+  model?: string;
+  realm?: string;
+}
+
+type GenStatus = 'idle' | 'pending' | 'processing' | 'done' | 'error';
+
 export function ForgePage() {
-  const [realm, setRealm]         = useState<'day' | 'star'>('day');
-  const [model, setModel]         = useState('Aether Synthesis v4.2');
-  const [aspect, setAspect]       = useState('1:1');
-  const [count, setCount]         = useState('4');
-  const [quality, setQuality]     = useState('Fast');
-  const [prompt, setPrompt]       = useState('');
+  const { user, loading: authLoading, signInWithGoogle } = useAuth();
+  const [realm, setRealm]       = useState<'day' | 'star'>('day');
+  const [model, setModel]       = useState('Gen');
+  const [aspect, setAspect]     = useState('1:1');
+  const [quality, setQuality]   = useState('Fast');
+  const [prompt, setPrompt]     = useState('');
   const [negPrompt, setNegPrompt] = useState('');
-  const [seed, setSeed]           = useState('');
-  const [isGenerating, setIsGenerating]   = useState(false);
-  const [generated, setGenerated]         = useState(false);
-  const [matrixMode, setMatrixMode]       = useState(false);
-  const [matrixSlots, setMatrixSlots]     = useState<boolean[]>(new Array(6).fill(false));
-  const [oraclePulse, setOraclePulse]     = useState(false);
+  const [seed, setSeed]         = useState('');
+  const [oraclePulse, setOraclePulse] = useState(false);
+
+  const [genStatus, setGenStatus] = useState<GenStatus>('idle');
+  const [requestId, setRequestId] = useState<string | null>(null);
+  const [images, setImages]     = useState<string[]>([]);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
+
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const accent     = realm === 'day' ? '#10b981' : '#8b5cf6';
   const accentGlow = realm === 'day' ? 'rgba(16,185,129,0.26)' : 'rgba(139,92,246,0.26)';
   const border     = realm === 'day' ? 'rgba(16,185,129,0.22)' : 'rgba(139,92,246,0.22)';
+  const models     = realm === 'day' ? DAY_MODELS : STAR_MODELS;
 
   useEffect(() => {
     const stored = sessionStorage.getItem('forgePrompt');
     if (stored) { setPrompt(stored); sessionStorage.removeItem('forgePrompt'); }
   }, []);
+
+  useEffect(() => {
+    if (!models.includes(model)) setModel(models[0]);
+  }, [realm]);
+
+  const stopPoll = useCallback(() => {
+    if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
+  }, []);
+
+  useEffect(() => () => stopPoll(), [stopPoll]);
+
+  const pollJob = useCallback(async (rid: string) => {
+    try {
+      const data = await apiFetch<JobResult>(`/job-status/${rid}`);
+      if (data.status === 'done') {
+        stopPoll();
+        const urls: string[] = [];
+        if (data.images && data.images.length > 0) {
+          data.images.filter(img => img.status !== 'hidden' && img.status !== 'deleting')
+            .forEach(img => { const u = img.r2_url ?? img.url; if (u) urls.push(u); });
+        } else if (data.result?.image_urls) {
+          urls.push(...data.result.image_urls);
+        }
+        setImages(urls);
+        setGenStatus('done');
+      } else if (data.status === 'failed') {
+        stopPoll();
+        setErrorMsg(data.error ?? 'Generation failed');
+        setGenStatus('error');
+      } else {
+        setGenStatus(data.status === 'processing' ? 'processing' : 'pending');
+      }
+    } catch {
+      stopPoll();
+      setErrorMsg('Lost connection to the Aether');
+      setGenStatus('error');
+    }
+  }, [stopPoll]);
+
+  async function manifest() {
+    if (genStatus === 'pending' || genStatus === 'processing') return;
+    if (!user) { signInWithGoogle(); return; }
+    if (!prompt.trim()) return;
+
+    setGenStatus('pending');
+    setImages([]);
+    setErrorMsg(null);
+    setRequestId(null);
+
+    try {
+      const body = {
+        prompt: prompt.trim(),
+        model,
+        count: 4,
+        aspect,
+        quality,
+        negative_prompt: negPrompt.trim() || '',
+        seed: seed ? parseInt(seed, 10) : null,
+        client_id: `client-${Date.now()}`,
+        realm,
+        nsfw: realm === 'star',
+      };
+      const data = await apiFetch<{ request_id: string; status: string }>('/generate', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
+      setRequestId(data.request_id);
+      setGenStatus('processing');
+      pollRef.current = setInterval(() => pollJob(data.request_id), 4000);
+      pollJob(data.request_id);
+    } catch (e) {
+      setErrorMsg((e as Error).message ?? 'Failed to start generation');
+      setGenStatus('error');
+    }
+  }
+
+  function cancelJob() {
+    if (requestId) {
+      apiFetch(`/cancel-job/${requestId}`, { method: 'POST' }).catch(() => {});
+    }
+    stopPoll();
+    setGenStatus('idle');
+    setErrorMsg(null);
+  }
 
   function consultOracle() {
     const pick = ORACLE_PROMPTS[Math.floor(Math.random() * ORACLE_PROMPTS.length)];
@@ -87,35 +160,12 @@ export function ForgePage() {
     setTimeout(() => setOraclePulse(false), 600);
   }
 
-  function manifest() {
-    if (isGenerating) return;
-    setGenerated(false);
-    setIsGenerating(true);
-    setTimeout(() => { setIsGenerating(false); setGenerated(true); }, 2400);
-  }
-
-  function matrixCast() {
-    if (isGenerating) return;
-    setMatrixMode(true);
-    setGenerated(false);
-    setMatrixSlots(new Array(6).fill(false));
-    setIsGenerating(true);
-    MATRIX_MODELS.forEach((_, i) => {
-      setTimeout(() => {
-        setMatrixSlots((prev) => { const next = [...prev]; next[i] = true; return next; });
-      }, 600 + i * 350);
-    });
-    setTimeout(() => { setIsGenerating(false); setGenerated(true); }, 600 + 6 * 350 + 200);
-  }
-
-  const outputCount = Number(count) || 4;
-  const outputs = SAMPLE_OUTPUTS.slice(0, Math.min(outputCount, 4));
+  const isGenerating = genStatus === 'pending' || genStatus === 'processing';
 
   return (
     <div className="min-h-screen flex flex-col" style={{ background: '#07101c' }}>
       <SiteNav />
 
-      {/* Page glow */}
       <div className="fixed inset-0 pointer-events-none" style={{
         background: realm === 'day'
           ? 'radial-gradient(ellipse 55% 45% at 12% 40%, rgba(16,185,129,0.08), transparent 70%)'
@@ -137,7 +187,6 @@ export function ForgePage() {
             transition: 'border-color 0.5s, box-shadow 0.5s',
           }}
         >
-          {/* Header */}
           <div className="px-6 py-4 flex items-center gap-3" style={{ borderBottom: `1px solid ${border}` }}>
             <motion.div className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: accent }}
               animate={{ boxShadow: [`0 0 5px ${accent}`, `0 0 16px ${accent}`, `0 0 5px ${accent}`] }}
@@ -145,16 +194,28 @@ export function ForgePage() {
             <h1 style={{ fontFamily: 'Cinzel, serif', fontSize: '0.95rem', color: '#f8fafc', letterSpacing: '0.22em', textTransform: 'uppercase' }}>
               The Forge
             </h1>
-            <div className="ml-auto flex items-center gap-2">
-              <span style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.55rem', color: 'rgba(255,255,255,0.22)', letterSpacing: '0.15em', textTransform: 'uppercase' }}>
-                v4.2
-              </span>
-              <div className="w-1.5 h-1.5 rounded-full animate-pulse" style={{ background: '#10b981' }} />
-            </div>
+            {user && (
+              <div className="ml-auto flex items-center gap-2">
+                <span style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.55rem', color: accent, letterSpacing: '0.12em' }}>
+                  {user.name?.split(' ')[0]}
+                </span>
+                <div className="w-1.5 h-1.5 rounded-full animate-pulse" style={{ background: accent }} />
+              </div>
+            )}
           </div>
 
-          {/* Controls */}
           <div className="flex-1 overflow-y-auto px-5 py-5 space-y-5">
+
+            {/* Auth prompt */}
+            {!authLoading && !user && (
+              <motion.button onClick={signInWithGoogle}
+                className="w-full flex items-center justify-center gap-2 py-3 rounded-xl font-bold uppercase tracking-widest"
+                style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.62rem', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.12)', color: 'rgba(255,255,255,0.6)', cursor: 'pointer' }}
+                whileHover={{ background: 'rgba(255,255,255,0.09)' }}>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M12.545 10.239v3.821h5.445c-.712 2.315-2.647 3.972-5.445 3.972-3.332 0-6.033-2.701-6.033-6.032s2.701-6.032 6.033-6.032c1.498 0 2.866.549 3.921 1.453l2.814-2.814C17.503 2.988 15.139 2 12.545 2 7.021 2 2.543 6.477 2.543 12s4.478 10 10.002 10c8.396 0 10.249-7.85 9.426-11.748l-9.426-.013z"/></svg>
+                Sign in to Conjure
+              </motion.button>
+            )}
 
             {/* Realm */}
             <Field label="Dimensional Realm">
@@ -163,7 +224,7 @@ export function ForgePage() {
                   const col = r === 'day' ? '#10b981' : '#8b5cf6';
                   const on  = realm === r;
                   return (
-                    <button key={r} onClick={() => { setRealm(r); setGenerated(false); setMatrixSlots(new Array(6).fill(false)); }}
+                    <button key={r} onClick={() => { setRealm(r); setImages([]); setGenStatus('idle'); }}
                       className="flex-1 py-2.5 rounded-lg text-xs font-bold uppercase tracking-widest transition-all duration-300"
                       style={{ fontFamily: 'Outfit, sans-serif', background: on ? `${col}20` : 'transparent', color: on ? col : 'rgba(255,255,255,0.28)', border: on ? `1px solid ${col}48` : '1px solid transparent' }}>
                       {r === 'day' ? 'Day Realm' : 'Star Realm'}
@@ -173,36 +234,31 @@ export function ForgePage() {
               </div>
             </Field>
 
-            {/* Incantation + Oracle */}
+            {/* Incantation */}
             <div>
               <label style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.62rem', textTransform: 'uppercase', letterSpacing: '0.22em', display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
                 <span className="flex items-center gap-1.5" style={{ color: 'rgba(246,196,67,0.65)' }}>
                   <span style={{ width: 6, height: 6, borderRadius: '50%', background: accent, boxShadow: `0 0 6px ${accent}`, display: 'inline-block' }} />
                   The Incantation
                 </span>
-                <motion.button
-                  onClick={consultOracle}
+                <motion.button onClick={consultOracle}
                   className="flex items-center gap-1 px-2.5 py-1 rounded-lg"
                   style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.55rem', color: oraclePulse ? '#f6c043' : 'rgba(246,196,67,0.45)', background: oraclePulse ? 'rgba(246,196,67,0.12)' : 'rgba(246,196,67,0.06)', border: '1px solid rgba(246,196,67,0.18)', letterSpacing: '0.15em', cursor: 'pointer', transition: 'all 0.2s' }}
-                  whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}
-                  title="Consult the Oracle — suggests an inspiring prompt"
-                >
+                  whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}>
                   <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><path d="m13 3-1.5 5H7l4 3-1.5 5L13 13l3.5 3-1.5-5 4-3h-4.5L13 3z"/></svg>
                   Oracle
                 </motion.button>
               </label>
-              <motion.textarea
-                rows={4} value={prompt} onChange={(e) => setPrompt(e.target.value)}
+              <motion.textarea rows={4} value={prompt} onChange={(e) => setPrompt(e.target.value)}
                 placeholder="Describe the masterpiece you wish to manifest…"
                 className="w-full resize-none rounded-xl p-3.5 text-sm outline-none"
                 animate={oraclePulse ? { boxShadow: [`0 0 0 2px ${accent}55`, '0 0 0 0px transparent'] } : {}}
                 transition={{ duration: 0.5 }}
-                style={{ fontFamily: 'Outfit, sans-serif', background: 'rgba(255,255,255,0.04)', border: `1px solid ${prompt ? accent + '55' : 'rgba(255,255,255,0.07)'}`, color: '#f8fafc', lineHeight: 1.65, transition: 'border-color 0.3s' }}
-              />
+                style={{ fontFamily: 'Outfit, sans-serif', background: 'rgba(255,255,255,0.04)', border: `1px solid ${prompt ? accent + '55' : 'rgba(255,255,255,0.07)'}`, color: '#f8fafc', lineHeight: 1.65, transition: 'border-color 0.3s' }} />
             </div>
 
             {/* Wards */}
-            <Field label="Wards (Exclusions)" labelColor="rgba(248,113,113,0.5)" dotColor="#ef4444" dotBorder="rgba(239,68,68,0.35)" dot>
+            <Field label="Wards (Exclusions)" labelColor="rgba(248,113,113,0.5)" dotColor="#ef4444" dot>
               <textarea rows={2} value={negPrompt} onChange={(e) => setNegPrompt(e.target.value)}
                 placeholder="Elements to banish from the vision…"
                 className="w-full resize-none rounded-xl p-3 outline-none"
@@ -212,80 +268,74 @@ export function ForgePage() {
             {/* Engine */}
             <Field label="Casting Engine">
               <GlassSelect value={model} onChange={setModel}>
-                {MODELS.map((m) => <option key={m} value={m} style={{ background: '#070e1a' }}>{m}</option>)}
+                {models.map((m) => <option key={m} value={m} style={{ background: '#070e1a' }}>{m}</option>)}
               </GlassSelect>
             </Field>
 
-            {/* Canvas Dimensions */}
+            {/* Aspect */}
             <Field label="Canvas Dimensions">
               <div className="flex gap-2 flex-wrap">
-                {ASPECT_RATIOS.map((ar) => (
-                  <button key={ar.label} onClick={() => setAspect(ar.label)}
-                    className="flex flex-col items-center gap-1.5 px-3 py-2 rounded-xl transition-all duration-200"
-                    style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.58rem', letterSpacing: '0.1em', background: aspect === ar.label ? `${accent}1c` : 'rgba(255,255,255,0.04)', border: `1px solid ${aspect === ar.label ? accent + '55' : 'rgba(255,255,255,0.07)'}`, color: aspect === ar.label ? accent : 'rgba(255,255,255,0.36)' }}>
-                    <div style={{ width: ar.w * 0.85, height: ar.h * 0.85, border: '1.5px solid currentColor', borderRadius: 2 }} />
-                    {ar.label}
-                  </button>
-                ))}
+                {ASPECT_CHOICES.map((ar) => {
+                  const [w, h] = ar.split(':').map(Number);
+                  const scale = 60 / Math.max(w, h);
+                  return (
+                    <button key={ar} onClick={() => setAspect(ar)}
+                      className="flex flex-col items-center gap-1.5 px-3 py-2 rounded-xl transition-all duration-200"
+                      style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.58rem', letterSpacing: '0.1em', background: aspect === ar ? `${accent}1c` : 'rgba(255,255,255,0.04)', border: `1px solid ${aspect === ar ? accent + '55' : 'rgba(255,255,255,0.07)'}`, color: aspect === ar ? accent : 'rgba(255,255,255,0.36)' }}>
+                      <div style={{ width: w * scale * 0.25, height: h * scale * 0.25, border: '1.5px solid currentColor', borderRadius: 2 }} />
+                      {ar}
+                    </button>
+                  );
+                })}
               </div>
             </Field>
 
-            {/* Count + Quality */}
+            {/* Quality + Seed */}
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Batch Size">
-                <GlassSelect value={count} onChange={(v) => { setCount(v); setGenerated(false); }}>
-                  {['1', '2', '4'].map((n) => <option key={n} value={n} style={{ background: '#070e1a' }}>{n} {n === '1' ? 'vision' : 'visions'}</option>)}
-                </GlassSelect>
-              </Field>
               <Field label="Quality">
                 <GlassSelect value={quality} onChange={setQuality}>
-                  {['Standard', 'High-Res'].map((q) => <option key={q} value={q} style={{ background: '#070e1a' }}>{q}</option>)}
+                  {QUALITY_CHOICES.map((q) => <option key={q} value={q} style={{ background: '#070e1a' }}>{q}</option>)}
                 </GlassSelect>
               </Field>
+              <Field label="Magic Seed" labelColor="rgba(255,255,255,0.22)">
+                <input type="number" value={seed} onChange={(e) => setSeed(e.target.value)}
+                  placeholder="Random…"
+                  className="w-full rounded-xl px-3 h-10 outline-none"
+                  style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.78rem', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)', color: 'rgba(248,250,252,0.48)' }} />
+              </Field>
             </div>
-
-            {/* Seed */}
-            <Field label="Magic Seed" labelColor="rgba(255,255,255,0.22)">
-              <input type="number" value={seed} onChange={(e) => setSeed(e.target.value)}
-                placeholder="Optional — leave empty for random…"
-                className="w-full rounded-xl px-4 h-10 outline-none"
-                style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.8rem', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)', color: 'rgba(248,250,252,0.48)' }} />
-            </Field>
           </div>
 
           {/* Footer buttons */}
           <div className="px-5 py-4 space-y-2.5" style={{ borderTop: `1px solid ${border}` }}>
-            {/* Matrix Cast */}
-            <motion.button onClick={matrixCast} disabled={isGenerating}
-              className="w-full flex items-center justify-center gap-2 rounded-xl font-bold uppercase tracking-widest"
-              style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.62rem', height: 40, background: 'transparent', border: `1px solid ${accent}55`, color: accent, cursor: isGenerating ? 'not-allowed' : 'pointer', opacity: isGenerating ? 0.5 : 1, transition: 'all 0.3s' }}
-              whileHover={!isGenerating ? { background: `${accent}12` } : {}}
-              whileTap={!isGenerating ? { scale: 0.98 } : {}}>
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                <rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>
-              </svg>
-              Matrix Cast — All Models
-            </motion.button>
+            {isGenerating ? (
+              <motion.button onClick={cancelJob}
+                className="w-full flex items-center justify-center gap-2.5 rounded-xl font-bold uppercase tracking-widest"
+                style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.62rem', height: 40, background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.25)', color: 'rgba(248,113,113,0.7)', cursor: 'pointer' }}
+                whileHover={{ background: 'rgba(239,68,68,0.14)' }}>
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M18 6 6 18M6 6l12 12"/></svg>
+                Cancel
+              </motion.button>
+            ) : null}
 
-            {/* Manifest */}
-            <motion.button onClick={manifest} disabled={isGenerating}
+            <motion.button onClick={manifest} disabled={isGenerating || !prompt.trim()}
               className="w-full flex items-center justify-center gap-2.5 rounded-xl font-bold uppercase tracking-widest text-white"
-              style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.72rem', height: 52, background: isGenerating ? 'rgba(255,255,255,0.05)' : `linear-gradient(135deg,${accent},${accent}bb)`, boxShadow: isGenerating ? 'none' : `0 0 36px ${accentGlow}`, cursor: isGenerating ? 'not-allowed' : 'pointer', transition: 'background 0.4s, box-shadow 0.4s' }}
-              whileHover={!isGenerating ? { scale: 1.02 } : {}}
-              whileTap={!isGenerating ? { scale: 0.97 } : {}}>
+              style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.72rem', height: 52, background: (isGenerating || !prompt.trim()) ? 'rgba(255,255,255,0.05)' : `linear-gradient(135deg,${accent},${accent}bb)`, boxShadow: (isGenerating || !prompt.trim()) ? 'none' : `0 0 36px ${accentGlow}`, cursor: (isGenerating || !prompt.trim()) ? 'not-allowed' : 'pointer', transition: 'background 0.4s, box-shadow 0.4s' }}
+              whileHover={(!isGenerating && !!prompt.trim()) ? { scale: 1.02 } : {}}
+              whileTap={(!isGenerating && !!prompt.trim()) ? { scale: 0.97 } : {}}>
               {isGenerating ? (
                 <>
                   <motion.div className="w-4 h-4 border-2 rounded-full"
                     style={{ borderColor: `${accent} transparent transparent transparent` }}
                     animate={{ rotate: 360 }} transition={{ duration: 0.75, repeat: Infinity, ease: 'linear' }} />
-                  Weaving the Aether…
+                  {genStatus === 'pending' ? 'Summoning…' : 'Weaving the Aether…'}
                 </>
               ) : (
                 <>
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                     <path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48 2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48 2.83-2.83" />
                   </svg>
-                  Manifest Vision
+                  {user ? 'Manifest Vision' : 'Sign In to Manifest'}
                 </>
               )}
             </motion.button>
@@ -294,126 +344,181 @@ export function ForgePage() {
 
         {/* ── OUTPUT AREA ── */}
         <div className="flex-1 min-w-0 h-[calc(100svh-64px)] overflow-y-auto p-6 md:p-8">
-
-          {/* Output header */}
           <div className="flex items-center gap-4 mb-6">
-            <div style={{ height: 1, flex: 1, background: `linear-gradient(90deg,${accent}44,transparent)`, transition: 'background 0.5s' }} />
-            <div className="flex items-center gap-2">
-              <span style={{ fontFamily: 'Cinzel, serif', fontSize: '0.68rem', color: 'rgba(255,255,255,0.28)', letterSpacing: '0.28em', textTransform: 'uppercase' }}>
-                {matrixMode && (isGenerating || generated) ? 'Matrix Cast — All Models' : 'Manifestations'}
-              </span>
-              {matrixMode && (isGenerating || generated) && (
-                <motion.button onClick={() => { setMatrixMode(false); setGenerated(false); setMatrixSlots(new Array(6).fill(false)); }}
-                  className="text-xs px-2 py-0.5 rounded-lg"
-                  style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.55rem', color: 'rgba(255,255,255,0.3)', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)', cursor: 'pointer' }}>
-                  ✕ Exit Matrix
-                </motion.button>
-              )}
-            </div>
-            <div style={{ height: 1, flex: 1, background: `linear-gradient(270deg,${accent}44,transparent)`, transition: 'background 0.5s' }} />
+            <div style={{ height: 1, flex: 1, background: `linear-gradient(90deg,${accent}44,transparent)` }} />
+            <span style={{ fontFamily: 'Cinzel, serif', fontSize: '0.68rem', color: 'rgba(255,255,255,0.28)', letterSpacing: '0.28em', textTransform: 'uppercase' }}>
+              Manifestations
+            </span>
+            <div style={{ height: 1, flex: 1, background: `linear-gradient(270deg,${accent}44,transparent)` }} />
           </div>
 
-          {/* NORMAL Grid */}
+          {/* Error */}
+          <AnimatePresence>
+            {genStatus === 'error' && errorMsg && (
+              <motion.div className="mb-6 px-5 py-4 rounded-2xl flex items-center gap-3"
+                style={{ background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.22)' }}
+                initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#ef4444" strokeWidth="2"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6M9 9l6 6"/></svg>
+                <span style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.75rem', color: 'rgba(248,113,113,0.8)', letterSpacing: '0.05em' }}>{errorMsg}</span>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {/* Status indicator */}
+          <AnimatePresence>
+            {isGenerating && (
+              <motion.div className="mb-6 flex items-center gap-3 px-5 py-3 rounded-2xl"
+                style={{ background: `${accent}0a`, border: `1px solid ${accent}28` }}
+                initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
+                <motion.div className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: accent }}
+                  animate={{ opacity: [1, 0.3, 1] }} transition={{ duration: 1.2, repeat: Infinity }} />
+                <div>
+                  <span style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.72rem', color: accent, letterSpacing: '0.1em' }}>
+                    {genStatus === 'pending' ? 'Queuing your vision…' : 'Weaving the Aether…'}
+                  </span>
+                  {requestId && (
+                    <p style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.55rem', color: 'rgba(255,255,255,0.2)', marginTop: 2, letterSpacing: '0.1em' }}>
+                      Job {requestId.slice(0, 8)}
+                    </p>
+                  )}
+                </div>
+                <div className="ml-auto flex gap-1">
+                  {['Link', 'Auth', 'Weave', 'Vault'].map((step, i) => (
+                    <div key={step} className="flex flex-col items-center gap-1">
+                      <motion.div className="w-1.5 h-1.5 rounded-full"
+                        style={{ background: accent }}
+                        animate={{ opacity: [0.2, 1, 0.2] }}
+                        transition={{ duration: 1.5, repeat: Infinity, delay: i * 0.3 }} />
+                      <span style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.42rem', color: 'rgba(255,255,255,0.2)', letterSpacing: '0.1em' }}>{step}</span>
+                    </div>
+                  ))}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {/* Generated images */}
           <AnimatePresence mode="wait">
-            {!matrixMode && (
-              <motion.div key="normal" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-                className={`grid gap-4 ${outputCount <= 2 ? 'grid-cols-2' : 'grid-cols-2'}`}>
-                {Array.from({ length: Math.min(outputCount, 4) }).map((_, i) => (
-                  <OutputSlot key={i} index={i} isGenerating={isGenerating} generated={generated}
-                    src={outputs[i]} aspect={aspect} accent={accent} />
+            {genStatus === 'done' && images.length > 0 && (
+              <motion.div key="results" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}
+                className="grid grid-cols-2 gap-4">
+                {images.map((url, i) => (
+                  <motion.div key={url} className="relative rounded-2xl overflow-hidden cursor-pointer group"
+                    style={{ aspectRatio: aspect === '16:9' ? '16/9' : aspect === '5:2' ? '5/2' : aspect === '4:5' ? '4/5' : aspect === '4:7' ? '4/7' : '1/1', border: `1px solid ${accent}28` }}
+                    initial={{ opacity: 0, scale: 0.96 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    transition={{ duration: 0.7, delay: i * 0.12, ease: [0.16, 1, 0.3, 1] }}
+                    whileHover={{ scale: 1.02, boxShadow: `0 0 36px ${accentGlow}` }}
+                    onClick={() => setLightboxIdx(i)}>
+                    <img src={url} className="w-full h-full object-cover" alt="" />
+                    {(['top-2 left-2 border-t-2 border-l-2','top-2 right-2 border-t-2 border-r-2','bottom-2 left-2 border-b-2 border-l-2','bottom-2 right-2 border-b-2 border-r-2'] as const).map((cls, ci) => (
+                      <div key={ci} className={`absolute w-4 h-4 pointer-events-none opacity-0 group-hover:opacity-70 transition-opacity ${cls}`} style={{ borderColor: accent }} />
+                    ))}
+                    <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-300"
+                      style={{ background: 'linear-gradient(to top,rgba(5,8,20,0.7) 0%,transparent 50%)' }}>
+                      <div className="absolute bottom-3 left-3">
+                        <a href={url} download target="_blank" rel="noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl"
+                          style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.58rem', color: '#fff', background: 'rgba(0,0,0,0.6)', border: '1px solid rgba(255,255,255,0.14)', textDecoration: 'none', letterSpacing: '0.08em' }}>
+                          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7,10 12,15 17,10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                          Save
+                        </a>
+                      </div>
+                    </div>
+                  </motion.div>
                 ))}
               </motion.div>
             )}
 
-            {/* MATRIX Grid */}
-            {matrixMode && (
-              <motion.div key="matrix" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
-                className="grid grid-cols-2 lg:grid-cols-3 gap-3">
-                {MATRIX_MODELS.map((mName, i) => (
-                  <div key={mName} className="flex flex-col gap-1.5">
-                    <div className="flex items-center gap-1.5">
-                      <motion.div className="w-1.5 h-1.5 rounded-full flex-shrink-0"
-                        style={{ background: accent }}
-                        animate={matrixSlots[i] ? { scale: [1, 1.5, 1] } : {}}
-                        transition={{ duration: 0.4 }} />
-                      <span style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.58rem', color: matrixSlots[i] ? accent : 'rgba(255,255,255,0.25)', letterSpacing: '0.1em', transition: 'color 0.4s', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        {mName}
-                      </span>
+            {/* Loading slots */}
+            {isGenerating && (
+              <motion.div key="loading" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+                className="grid grid-cols-2 gap-4">
+                {[0, 1, 2, 3].map((i) => (
+                  <div key={i} className="relative rounded-2xl overflow-hidden"
+                    style={{ aspectRatio: aspect === '16:9' ? '16/9' : aspect === '5:2' ? '5/2' : aspect === '4:5' ? '4/5' : '1/1', background: 'rgba(7,14,26,0.94)', border: `1px solid ${accent}28` }}>
+                    <motion.div className="absolute inset-0"
+                      style={{ background: `linear-gradient(110deg,transparent 15%,${accent}12 50%,transparent 85%)` }}
+                      animate={{ x: ['-100%', '200%'] }}
+                      transition={{ duration: 1.4, repeat: Infinity, ease: 'linear', delay: i * 0.18 }} />
+                    <div className="absolute inset-0 flex items-center justify-center">
+                      <motion.span style={{ fontFamily: 'Cinzel, serif', fontSize: '0.6rem', color: accent, letterSpacing: '0.3em' }}
+                        animate={{ opacity: [0.3, 1, 0.3] }} transition={{ duration: 1.8, repeat: Infinity, delay: i * 0.2 }}>
+                        Conjuring…
+                      </motion.span>
                     </div>
-                    <OutputSlot index={i} isGenerating={isGenerating && !matrixSlots[i]}
-                      generated={matrixSlots[i]} src={SAMPLE_OUTPUTS[i % SAMPLE_OUTPUTS.length]}
-                      aspect="4:3" accent={accent} compact />
+                  </div>
+                ))}
+              </motion.div>
+            )}
+
+            {/* Idle */}
+            {genStatus === 'idle' && (
+              <motion.div key="idle" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+                className="grid grid-cols-2 gap-4">
+                {[0, 1, 2, 3].map((i) => (
+                  <div key={i} className="rounded-2xl flex flex-col items-center justify-center gap-2"
+                    style={{ aspectRatio: aspect === '16:9' ? '16/9' : aspect === '5:2' ? '5/2' : aspect === '4:5' ? '4/5' : '1/1', background: 'rgba(255,255,255,0.022)', border: '1px solid rgba(255,255,255,0.055)' }}>
+                    <div className="w-8 h-8 rounded-full flex items-center justify-center" style={{ background: `${accent}12`, border: `1px solid ${accent}25` }}>
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke={accent} strokeWidth="1.8" opacity="0.4">
+                        <rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="m21 15-5-5L5 21" />
+                      </svg>
+                    </div>
+                    <span style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.55rem', color: 'rgba(255,255,255,0.16)', letterSpacing: '0.15em', textTransform: 'uppercase' }}>Awaiting Vision</span>
                   </div>
                 ))}
               </motion.div>
             )}
           </AnimatePresence>
 
-          {generated && !isGenerating && (
+          {genStatus === 'done' && images.length > 0 && (
             <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.6 }}
-              className="text-center mt-8"
-              style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.62rem', color: 'rgba(255,255,255,0.25)', letterSpacing: '0.14em' }}>
-              {matrixMode
-                ? `${MATRIX_MODELS.length} models conjured simultaneously — sign up to run Matrix Cast on your own prompts`
-                : 'Sample visions — sign up to conjure your own masterpiece'}
+              className="text-center mt-6"
+              style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.62rem', color: 'rgba(255,255,255,0.2)', letterSpacing: '0.14em' }}>
+              {images.length} vision{images.length !== 1 ? 's' : ''} manifested · click to view · saved to your Grimoire
             </motion.p>
           )}
         </div>
       </div>
-    </div>
-  );
-}
 
-function OutputSlot({ index, isGenerating, generated, src, aspect, accent, compact = false }: {
-  index: number; isGenerating: boolean; generated: boolean; src?: string;
-  aspect: string; accent: string; compact?: boolean;
-}) {
-  const ar = aspect === '9:16' ? '3/4' : aspect === '21:9' ? '21/9' : '4/3';
-  return (
-    <div className="relative rounded-xl overflow-hidden" style={{ aspectRatio: compact ? '4/3' : ar }}>
+      {/* Simple lightbox for generated images */}
       <AnimatePresence>
-        {!generated && !isGenerating && (
-          <motion.div className="absolute inset-0 flex flex-col items-center justify-center gap-2"
-            style={{ background: 'rgba(255,255,255,0.022)', border: '1px solid rgba(255,255,255,0.055)' }}
-            exit={{ opacity: 0 }} transition={{ duration: 0.25 }}>
-            <div className="w-8 h-8 rounded-full flex items-center justify-center" style={{ background: `${accent}12`, border: `1px solid ${accent}25` }}>
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke={accent} strokeWidth="1.8" opacity="0.4">
-                <rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="m21 15-5-5L5 21" />
-              </svg>
-            </div>
-            <span style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.55rem', color: 'rgba(255,255,255,0.16)', letterSpacing: '0.15em', textTransform: 'uppercase' }}>Awaiting Vision</span>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      <AnimatePresence>
-        {isGenerating && (
-          <motion.div className="absolute inset-0 overflow-hidden"
-            style={{ background: 'rgba(7,14,26,0.94)', border: `1px solid ${accent}28` }}
-            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-            <motion.div className="absolute inset-0"
-              style={{ background: `linear-gradient(110deg,transparent 15%,${accent}12 50%,transparent 85%)` }}
-              animate={{ x: ['-100%', '200%'] }}
-              transition={{ duration: 1.4, repeat: Infinity, ease: 'linear', delay: index * 0.18 }} />
-            <div className="absolute inset-0 flex items-center justify-center">
-              <motion.span style={{ fontFamily: 'Cinzel, serif', fontSize: compact ? '0.52rem' : '0.6rem', color: accent, letterSpacing: '0.3em', textTransform: 'uppercase' }}
-                animate={{ opacity: [0.3, 1, 0.3] }} transition={{ duration: 1.8, repeat: Infinity, delay: index * 0.2 }}>
-                Conjuring…
-              </motion.span>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      <AnimatePresence>
-        {generated && src && (
-          <motion.div className="absolute inset-0"
-            initial={{ opacity: 0, scale: 1.05 }} animate={{ opacity: 1, scale: 1 }}
-            transition={{ duration: 0.85, delay: index * 0.18, ease: [0.16, 1, 0.3, 1] }}>
-            <img src={`${import.meta.env.BASE_URL}assets/${src}`} className="w-full h-full object-cover" alt="" />
-            {!compact && (['top-2 left-2 border-t-2 border-l-2','top-2 right-2 border-t-2 border-r-2','bottom-2 left-2 border-b-2 border-l-2','bottom-2 right-2 border-b-2 border-r-2'] as const).map((cls, ci) => (
-              <div key={ci} className={`absolute w-4 h-4 pointer-events-none ${cls}`} style={{ borderColor: accent }} />
-            ))}
+        {lightboxIdx !== null && images[lightboxIdx] && (
+          <motion.div className="fixed inset-0 z-[100] flex items-center justify-center p-4"
+            style={{ background: 'rgba(0,0,0,0.92)', backdropFilter: 'blur(10px)' }}
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            onClick={() => setLightboxIdx(null)}>
+            <motion.div onClick={(e) => e.stopPropagation()}
+              className="relative max-w-3xl w-full"
+              initial={{ scale: 0.9 }} animate={{ scale: 1 }} exit={{ scale: 0.9 }}>
+              <img src={images[lightboxIdx]} className="w-full rounded-2xl" alt="" />
+              <button className="absolute top-3 right-3 w-9 h-9 rounded-full flex items-center justify-center"
+                style={{ background: 'rgba(0,0,0,0.7)', border: '1px solid rgba(255,255,255,0.14)' }}
+                onClick={() => setLightboxIdx(null)}>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5"><path d="M18 6 6 18M6 6l12 12"/></svg>
+              </button>
+              {lightboxIdx > 0 && (
+                <button className="absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full flex items-center justify-center"
+                  style={{ background: 'rgba(0,0,0,0.65)', border: '1px solid rgba(255,255,255,0.14)' }}
+                  onClick={() => setLightboxIdx(lightboxIdx - 1)}>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5"><path d="m15 18-6-6 6-6"/></svg>
+                </button>
+              )}
+              {lightboxIdx < images.length - 1 && (
+                <button className="absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full flex items-center justify-center"
+                  style={{ background: 'rgba(0,0,0,0.65)', border: '1px solid rgba(255,255,255,0.14)' }}
+                  onClick={() => setLightboxIdx(lightboxIdx + 1)}>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5"><path d="m9 18 6-6-6-6"/></svg>
+                </button>
+              )}
+              <a href={images[lightboxIdx]} download target="_blank" rel="noreferrer"
+                className="absolute bottom-3 right-3 flex items-center gap-1.5 px-3 py-2 rounded-xl"
+                style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.62rem', color: '#fff', background: 'rgba(0,0,0,0.7)', border: '1px solid rgba(255,255,255,0.16)', textDecoration: 'none' }}>
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7,10 12,15 17,10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                Download
+              </a>
+            </motion.div>
           </motion.div>
         )}
       </AnimatePresence>
@@ -421,13 +526,13 @@ function OutputSlot({ index, isGenerating, generated, src, aspect, accent, compa
   );
 }
 
-function Field({ label, labelColor, accent, dot, dotColor, dotBorder, children }: {
-  label: string; labelColor?: string; accent?: string; dot?: boolean; dotColor?: string; dotBorder?: string; children: React.ReactNode;
+function Field({ label, labelColor, dot, dotColor, children }: {
+  label: string; labelColor?: string; dot?: boolean; dotColor?: string; children: React.ReactNode;
 }) {
   return (
     <div>
       <label style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.62rem', color: labelColor ?? 'rgba(246,196,67,0.62)', textTransform: 'uppercase', letterSpacing: '0.22em', display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
-        {dot && <span style={{ width: 6, height: 6, borderRadius: '50%', background: dotColor ?? accent ?? '#10b981', boxShadow: `0 0 6px ${dotColor ?? accent ?? '#10b981'}`, display: 'inline-block', border: dotBorder ? `1px solid ${dotBorder}` : undefined }} />}
+        {dot && <span style={{ width: 5, height: 5, borderRadius: '50%', background: dotColor ?? '#f6c043', flexShrink: 0, display: 'inline-block' }} />}
         {label}
       </label>
       {children}
@@ -438,8 +543,8 @@ function Field({ label, labelColor, accent, dot, dotColor, dotBorder, children }
 function GlassSelect({ value, onChange, children }: { value: string; onChange: (v: string) => void; children: React.ReactNode }) {
   return (
     <select value={value} onChange={(e) => onChange(e.target.value)}
-      className="w-full rounded-xl px-4 h-10 outline-none appearance-none cursor-pointer"
-      style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.8rem', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.09)', color: '#f8fafc' }}>
+      className="w-full rounded-xl px-4 h-10 outline-none"
+      style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.8rem', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', color: 'rgba(248,250,252,0.7)', cursor: 'pointer' }}>
       {children}
     </select>
   );

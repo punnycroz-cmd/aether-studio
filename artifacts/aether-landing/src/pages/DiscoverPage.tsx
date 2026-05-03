@@ -1,37 +1,96 @@
-import { useState } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useLocation } from 'wouter';
 import { SiteNav } from '../components/SiteNav';
-import { Lightbox, type LbImage } from '../components/Lightbox';
+import { apiFetch } from '../lib/api';
 
 const CHARS = [
-  { img: 'char-mage.png',    name: 'The Arcanist',    role: 'Conjures visions from raw thought',   accent: '#10b981', glow: 'rgba(16,185,129,0.35)',  lore: 'Master of the emerald arts, the Arcanist channels pure creative energy into form. Her grimoire holds a thousand spells yet uncast.' },
-  { img: 'char-star.png',    name: 'The Star-Weaver', role: 'Threads constellations into art',      accent: '#8b5cf6', glow: 'rgba(139,92,246,0.4)',   lore: 'Born of starlight and shadow, she maps the cosmos onto every canvas. Each creation is a new constellation in the Aether.' },
-  { img: 'char-lantern.png', name: 'The Keeper',      role: 'Preserves light across the Aether',   accent: '#f6c043', glow: 'rgba(246,192,67,0.35)',  lore: 'Guardian of the golden lantern, the Keeper ensures no vision fades. Her warmth illuminates paths through the darkest realms.' },
-  { img: 'char-dream.png',   name: 'The Dreamwright', role: 'Sculpts worlds from sleeping minds',   accent: '#67e8f9', glow: 'rgba(103,232,249,0.35)', lore: 'She walks between waking and dreaming, gathering fragments of imagination. Her crystal orb holds visions yet to be dreamed.' },
+  { img: 'char-mage.png',    name: 'The Arcanist',    role: 'Conjures visions from raw thought',  accent: '#10b981', glow: 'rgba(16,185,129,0.35)',  lore: 'Master of the emerald arts, the Arcanist channels pure creative energy into form. Her grimoire holds a thousand spells yet uncast.' },
+  { img: 'char-star.png',    name: 'The Star-Weaver', role: 'Threads constellations into art',     accent: '#8b5cf6', glow: 'rgba(139,92,246,0.4)',   lore: 'Born of starlight and shadow, she maps the cosmos onto every canvas. Each creation is a new constellation in the Aether.' },
+  { img: 'char-lantern.png', name: 'The Keeper',      role: 'Preserves light across the Aether',  accent: '#f6c043', glow: 'rgba(246,192,67,0.35)',  lore: 'Guardian of the golden lantern, the Keeper ensures no vision fades. Her warmth illuminates paths through the darkest realms.' },
+  { img: 'char-dream.png',   name: 'The Dreamwright', role: 'Sculpts worlds from sleeping minds',  accent: '#67e8f9', glow: 'rgba(103,232,249,0.35)', lore: 'She walks between waking and dreaming, gathering fragments of imagination. Her crystal orb holds visions yet to be dreamed.' },
 ];
 
-const FEED: (LbImage & { creator: string; avatar: string; likes: number; clones: number; realm: 'day' | 'star' })[] = [
-  { src: 'gallery-landscape.png',     title: 'Emerald Horizon',         creator: 'starweaver_92',   avatar: 'SW', likes: 847,  clones: 234, realm: 'day',  model: 'Epic Concept Art',       date: 'May 1, 2026',  prompt: 'Towering crystal spires at dawn, emerald light, epic cinematic fantasy landscape, breathtaking, 8k' },
-  { src: 'vault-gallery.png',         title: 'Hall of Visions',         creator: 'arcana_moth',     avatar: 'AM', likes: 1203, clones: 410, realm: 'day',  model: 'Aether Synthesis v4.2',  date: 'May 2, 2026',  prompt: 'Grandiose gallery hall with hundreds of candles, ancient portraits, mystical atmosphere, fantasy oil painting' },
-  { src: 'gallery-portrait.png',      title: 'Star-Weaver Portrait',    creator: 'lunarveil',       avatar: 'LV', likes: 2104, clones: 689, realm: 'star', model: 'Hyper Anime',            date: 'Apr 30, 2026', prompt: 'Celestial woman with violet eyes, constellation tattoos, flowing silver hair, cosmic backdrop, ultra-detailed' },
-  { src: 'gallery-architectural.png', title: 'Arcane Cathedral',        creator: 'grimoire_echo',   avatar: 'GE', likes: 567,  clones: 122, realm: 'day',  model: 'Gothic Ink',             date: 'Apr 29, 2026', prompt: 'Ancient gothic cathedral with glowing rune carvings, dramatic light through stained glass, dark fantasy' },
-  { src: 'gallery-portrait.png',      title: 'Twilight Conjuration',    creator: 'void_painter',    avatar: 'VP', likes: 934,  clones: 301, realm: 'star', model: 'Aether Synthesis v4.2',  date: 'Apr 28, 2026', prompt: 'Sorceress casting violet spell under twin moons, magical particles, dark fantasy art, dramatic shadows' },
-  { src: 'gallery-landscape.png',     title: 'Constellation Dreams',    creator: 'miko_dreams',     avatar: 'MD', likes: 1567, clones: 478, realm: 'star', model: 'Ghibli Cinematic',       date: 'Apr 27, 2026', prompt: 'Girl in glowing flower field gazing at a galaxy overhead, dreamlike Ghibli style, warm and ethereal' },
-];
+interface GalleryItem {
+  request_id: string;
+  realm: 'day' | 'star';
+  prompt?: string;
+  model?: string;
+  images?: { url?: string; r2_url?: string; thumbnail_url?: string; status?: string }[];
+  result?: { image_urls?: string[] };
+  first_thumbnail?: string;
+  user_name?: string;
+  user_picture?: string;
+  created_at?: string;
+  image_id_seq?: number;
+}
+
+interface GalleryResponse {
+  items: GalleryItem[];
+  has_more: boolean;
+  next_cursor: number | null;
+}
 
 export function DiscoverPage() {
   const [activeChar, setActiveChar] = useState(0);
-  const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
+  const [feed, setFeed]             = useState<GalleryItem[]>([]);
+  const [loading, setLoading]       = useState(false);
+  const [hasMore, setHasMore]       = useState(true);
+  const [cursor, setCursor]         = useState<number | null>(null);
+  const [lightboxItem, setLightboxItem] = useState<{ item: GalleryItem; imgIdx: number } | null>(null);
   const [cloneToast, setCloneToast] = useState<string | null>(null);
   const [, navigate] = useLocation();
   const char = CHARS[activeChar];
 
-  function cloneItem(item: typeof FEED[0]) {
+  const loadFeed = useCallback(async (reset = false) => {
+    if (loading) return;
+    setLoading(true);
+    try {
+      const params = new URLSearchParams({ limit: '20' });
+      const cur = reset ? null : cursor;
+      if (cur) params.set('before', String(cur));
+
+      const data = await apiFetch<GalleryResponse>(`/public-gallery?${params}`);
+      const items = (data.items ?? []).filter(item => {
+        const imgs = item.images ?? [];
+        return imgs.some(img => img.status !== 'hidden' && img.status !== 'deleting');
+      });
+
+      setFeed(prev => reset ? items : [...prev, ...items]);
+      setHasMore(data.has_more ?? false);
+      setCursor(data.next_cursor ?? null);
+    } catch (e) {
+      console.error('Gallery load failed:', e);
+    } finally {
+      setLoading(false);
+    }
+  }, [cursor, loading]);
+
+  useEffect(() => {
+    loadFeed(true);
+  }, []);
+
+  function cloneItem(item: GalleryItem) {
     if (item.prompt) sessionStorage.setItem('forgePrompt', item.prompt);
-    setCloneToast(item.title);
+    setCloneToast(item.prompt?.slice(0, 40) ?? 'vision');
     setTimeout(() => { setCloneToast(null); navigate('/forge'); }, 900);
   }
+
+  function getThumb(item: GalleryItem): string | null {
+    const imgs = item.images ?? [];
+    const visible = imgs.filter(img => img.status !== 'hidden' && img.status !== 'deleting');
+    if (visible.length > 0) return visible[0].r2_url ?? visible[0].url ?? null;
+    if (item.first_thumbnail) return item.first_thumbnail;
+    if (item.result?.image_urls?.[0]) return item.result.image_urls[0];
+    return null;
+  }
+
+  function getInitials(name?: string) {
+    if (!name) return '??';
+    return name.split(' ').map(w => w[0]).join('').toUpperCase().slice(0, 2);
+  }
+
+  const feedWithThumbs = feed.filter(item => getThumb(item));
 
   return (
     <div className="min-h-screen" style={{ background: '#080c1a' }}>
@@ -58,7 +117,6 @@ export function DiscoverPage() {
       </AnimatePresence>
 
       <div className="pt-[72px]">
-
         {/* ── CHARACTERS ── */}
         <div className="max-w-7xl mx-auto px-8 py-12">
           <motion.div className="text-center mb-10"
@@ -68,11 +126,10 @@ export function DiscoverPage() {
               Explore the <span style={{ color: '#8b5cf6' }}>Aether</span>
             </h1>
             <p className="mt-3 uppercase tracking-widest" style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.72rem', color: 'rgba(248,250,252,0.32)' }}>
-              Discover styles, clone incantations, and forge your own visions
+              Discover public visions from the community · clone incantations · forge your own
             </p>
           </motion.div>
 
-          {/* Characters row */}
           <div className="flex items-end justify-center gap-3 mb-8">
             {CHARS.map((c, i) => {
               const active = activeChar === i;
@@ -106,9 +163,7 @@ export function DiscoverPage() {
             })}
           </div>
 
-          {/* Active char info */}
-          <motion.div key={activeChar}
-            initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }}
+          <motion.div key={activeChar} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
             className="max-w-2xl mx-auto text-center mb-4 px-4">
             <h2 style={{ fontFamily: 'Cinzel, serif', fontSize: 'clamp(1.1rem, 2.2vw, 1.6rem)', color: char.accent, fontWeight: 700, letterSpacing: '0.1em' }}>
@@ -136,93 +191,280 @@ export function DiscoverPage() {
               <div style={{ height: 1, flex: 1, background: 'linear-gradient(270deg,rgba(139,92,246,0.35),transparent)' }} />
             </div>
 
-            <div className="columns-2 lg:columns-3 gap-5">
-              {FEED.map((item, i) => {
-                const col = item.realm === 'day' ? '#10b981' : '#8b5cf6';
-                return (
-                  <motion.div key={i}
-                    className="break-inside-avoid mb-5 relative rounded-2xl overflow-hidden cursor-pointer group"
-                    style={{ aspectRatio: i % 4 === 1 ? '3/4' : '4/3', border: `1px solid ${col}22` }}
-                    initial={{ opacity: 0, y: 20 }}
-                    whileInView={{ opacity: 1, y: 0 }}
-                    viewport={{ once: true, amount: 0.2 }}
-                    transition={{ duration: 0.55, delay: i * 0.07, ease: [0.16, 1, 0.3, 1] }}
-                    whileHover={{ scale: 1.02, boxShadow: `0 0 36px ${col}28` }}
-                    onClick={() => setLightboxIdx(i)}
-                  >
-                    <img src={`${import.meta.env.BASE_URL}assets/${item.src}`}
-                      className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105" alt={item.title} />
+            {/* Feed loading skeleton */}
+            {loading && feedWithThumbs.length === 0 && (
+              <div className="columns-2 lg:columns-3 gap-5">
+                {[0,1,2,3,4,5].map(i => (
+                  <div key={i} className="break-inside-avoid mb-5 rounded-2xl overflow-hidden"
+                    style={{ aspectRatio: i % 4 === 1 ? '3/4' : '4/3', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.05)' }}>
+                    <motion.div className="w-full h-full"
+                      style={{ background: 'linear-gradient(110deg,rgba(255,255,255,0.03) 0%,rgba(255,255,255,0.07) 50%,rgba(255,255,255,0.03) 100%)' }}
+                      animate={{ backgroundPosition: ['0% 50%', '100% 50%', '0% 50%'] }}
+                      transition={{ duration: 1.8, repeat: Infinity, ease: 'linear' }} />
+                  </div>
+                ))}
+              </div>
+            )}
 
-                    {/* Overlay */}
-                    <div className="absolute inset-0"
-                      style={{ background: 'linear-gradient(to top,rgba(5,8,20,0.9) 0%,rgba(5,8,20,0.1) 55%,transparent 100%)' }} />
+            {/* Empty state */}
+            {!loading && feedWithThumbs.length === 0 && (
+              <div className="text-center py-20">
+                <p style={{ fontFamily: 'Cinzel, serif', fontSize: '1rem', color: 'rgba(255,255,255,0.2)', letterSpacing: '0.15em', marginBottom: 8 }}>
+                  The Gallery Awaits Its First Vision
+                </p>
+                <p style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.7rem', color: 'rgba(255,255,255,0.12)', letterSpacing: '0.1em' }}>
+                  Share your generations from the Grimoire to populate the community gallery
+                </p>
+              </div>
+            )}
 
-                    {/* Hover tint */}
-                    <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-300"
-                      style={{ background: `linear-gradient(160deg,${col}0c,transparent)` }} />
+            {feedWithThumbs.length > 0 && (
+              <div className="columns-2 lg:columns-3 gap-5">
+                {feedWithThumbs.map((item, i) => {
+                  const col = item.realm === 'day' ? '#10b981' : '#8b5cf6';
+                  const thumb = getThumb(item)!;
+                  const initials = getInitials(item.user_name);
+                  const formatDate = (d?: string) => {
+                    if (!d) return '';
+                    try { return new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); }
+                    catch { return ''; }
+                  };
 
-                    {/* Realm badge */}
-                    <div className="absolute top-3 left-3 px-2 py-0.5 rounded-full"
-                      style={{ background: `${col}20`, border: `1px solid ${col}44` }}>
-                      <span style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.52rem', color: col, textTransform: 'uppercase', letterSpacing: '0.15em' }}>
-                        {item.realm === 'day' ? 'Day' : 'Star'}
-                      </span>
-                    </div>
+                  return (
+                    <motion.div key={item.request_id}
+                      className="break-inside-avoid mb-5 relative rounded-2xl overflow-hidden cursor-pointer group"
+                      style={{ border: `1px solid ${col}22` }}
+                      initial={{ opacity: 0, y: 20 }}
+                      whileInView={{ opacity: 1, y: 0 }}
+                      viewport={{ once: true, amount: 0.2 }}
+                      transition={{ duration: 0.55, delay: (i % 6) * 0.07, ease: [0.16, 1, 0.3, 1] }}
+                      whileHover={{ scale: 1.02, boxShadow: `0 0 36px ${col}28` }}
+                      onClick={() => setLightboxItem({ item, imgIdx: 0 })}>
 
-                    {/* Clone button on hover */}
-                    <motion.button
-                      className="absolute top-3 right-3 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl opacity-0 group-hover:opacity-100 transition-opacity duration-200"
-                      style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.58rem', color: '#fff', background: 'rgba(139,92,246,0.65)', border: '1px solid rgba(139,92,246,0.5)', letterSpacing: '0.1em', backdropFilter: 'blur(6px)' }}
-                      whileHover={{ scale: 1.08, background: 'rgba(139,92,246,0.85)' }}
-                      whileTap={{ scale: 0.95 }}
-                      onClick={(e) => { e.stopPropagation(); cloneItem(item); }}
-                    >
-                      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                        <path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48 2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48 2.83-2.83" />
-                      </svg>
-                      Clone
-                    </motion.button>
+                      <img src={thumb} className="w-full object-cover transition-transform duration-700 group-hover:scale-105" alt="" />
+                      <div className="absolute inset-0" style={{ background: 'linear-gradient(to top,rgba(5,8,20,0.9) 0%,rgba(5,8,20,0.1) 55%,transparent 100%)' }} />
+                      <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-300"
+                        style={{ background: `linear-gradient(160deg,${col}0c,transparent)` }} />
 
-                    {/* Bottom info */}
-                    <div className="absolute bottom-0 left-0 right-0 p-4">
-                      <p style={{ fontFamily: 'Cinzel, serif', fontSize: '0.8rem', color: '#F6E3BA', fontWeight: 600, letterSpacing: '0.08em' }}>{item.title}</p>
-                      <div className="flex items-center gap-3 mt-2">
-                        {/* Avatar */}
-                        <div className="w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0"
-                          style={{ background: `${col}30`, border: `1px solid ${col}55` }}>
-                          <span style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.45rem', color: col, fontWeight: 700 }}>{item.avatar}</span>
-                        </div>
-                        <span style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.6rem', color: col, letterSpacing: '0.06em' }}>{item.creator}</span>
-                        <div className="ml-auto flex items-center gap-3">
-                          <span className="flex items-center gap-1" style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.58rem', color: 'rgba(255,255,255,0.35)' }}>
-                            <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
-                            {item.likes.toLocaleString()}
+                      <div className="absolute top-3 left-3 px-2 py-0.5 rounded-full"
+                        style={{ background: `${col}20`, border: `1px solid ${col}44` }}>
+                        <span style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.52rem', color: col, textTransform: 'uppercase', letterSpacing: '0.15em' }}>
+                          {item.realm === 'day' ? 'Day' : 'Star'}
+                        </span>
+                      </div>
+
+                      {item.prompt && (
+                        <motion.button
+                          className="absolute top-3 right-3 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl opacity-0 group-hover:opacity-100 transition-opacity duration-200"
+                          style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.58rem', color: '#fff', background: 'rgba(139,92,246,0.65)', border: '1px solid rgba(139,92,246,0.5)', letterSpacing: '0.1em', backdropFilter: 'blur(6px)' }}
+                          whileHover={{ scale: 1.08, background: 'rgba(139,92,246,0.85)' }}
+                          whileTap={{ scale: 0.95 }}
+                          onClick={(e) => { e.stopPropagation(); cloneItem(item); }}>
+                          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                            <path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48 2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48 2.83-2.83" />
+                          </svg>
+                          Clone
+                        </motion.button>
+                      )}
+
+                      <div className="absolute bottom-0 left-0 right-0 p-4">
+                        <p style={{ fontFamily: 'Cinzel, serif', fontSize: '0.75rem', color: '#F6E3BA', fontWeight: 600, letterSpacing: '0.08em', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {item.model ?? 'Unknown Engine'}
+                        </p>
+                        <div className="flex items-center gap-2 mt-2">
+                          {item.user_picture ? (
+                            <img src={item.user_picture} className="w-5 h-5 rounded-full flex-shrink-0" alt="" />
+                          ) : (
+                            <div className="w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0"
+                              style={{ background: `${col}30`, border: `1px solid ${col}55` }}>
+                              <span style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.42rem', color: col, fontWeight: 700 }}>{initials}</span>
+                            </div>
+                          )}
+                          <span style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.6rem', color: col, letterSpacing: '0.06em', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>
+                            {item.user_name ?? 'Aether Wanderer'}
                           </span>
-                          <span className="flex items-center gap-1" style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.58rem', color: 'rgba(255,255,255,0.3)' }}>
-                            <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48 2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48 2.83-2.83"/></svg>
-                            {item.clones}
-                          </span>
+                          {item.created_at && (
+                            <span style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.55rem', color: 'rgba(255,255,255,0.25)', flexShrink: 0 }}>
+                              {formatDate(item.created_at)}
+                            </span>
+                          )}
                         </div>
                       </div>
-                    </div>
-                  </motion.div>
-                );
-              })}
-            </div>
+                    </motion.div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Load more */}
+            {hasMore && !loading && feedWithThumbs.length > 0 && (
+              <div className="flex justify-center mt-8">
+                <motion.button onClick={() => loadFeed()}
+                  className="px-8 py-3 rounded-2xl font-bold uppercase tracking-widest"
+                  style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.65rem', background: 'rgba(139,92,246,0.06)', border: '1px solid rgba(139,92,246,0.2)', color: 'rgba(139,92,246,0.6)', cursor: 'pointer' }}
+                  whileHover={{ background: 'rgba(139,92,246,0.1)' }}>
+                  Reveal More Visions
+                </motion.button>
+              </div>
+            )}
+            {loading && feedWithThumbs.length > 0 && (
+              <div className="flex justify-center py-8">
+                <motion.div className="w-5 h-5 border-2 rounded-full"
+                  style={{ borderColor: 'rgba(139,92,246,0.5) transparent transparent transparent' }}
+                  animate={{ rotate: 360 }} transition={{ duration: 0.9, repeat: Infinity, ease: 'linear' }} />
+              </div>
+            )}
           </div>
         </div>
-
       </div>
 
-      {/* Lightbox */}
-      {lightboxIdx !== null && (
-        <Lightbox
-          images={FEED}
-          index={lightboxIdx}
-          onClose={() => setLightboxIdx(null)}
-          onNavigate={setLightboxIdx}
-        />
-      )}
+      {/* Discovery Lightbox */}
+      <AnimatePresence>
+        {lightboxItem && (
+          <DiscoverLightbox
+            item={lightboxItem.item}
+            imgIdx={lightboxItem.imgIdx}
+            onClose={() => setLightboxItem(null)}
+            onClone={() => cloneItem(lightboxItem.item)}
+            onImgChange={(idx) => setLightboxItem(prev => prev ? { ...prev, imgIdx: idx } : null)}
+            getThumb={getThumb}
+          />
+        )}
+      </AnimatePresence>
     </div>
+  );
+}
+
+function DiscoverLightbox({ item, imgIdx, onClose, onClone, onImgChange, getThumb }: {
+  item: GalleryItem;
+  imgIdx: number;
+  onClose: () => void;
+  onClone: () => void;
+  onImgChange: (i: number) => void;
+  getThumb: (item: GalleryItem) => string | null;
+}) {
+  const accent = item.realm === 'day' ? '#10b981' : '#8b5cf6';
+  const visImgs = (item.images ?? []).filter(img => img.status !== 'hidden' && img.status !== 'deleting');
+  const currentUrl = visImgs[imgIdx]?.r2_url ?? visImgs[imgIdx]?.url ?? getThumb(item);
+
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+      if (e.key === 'ArrowLeft' && imgIdx > 0) onImgChange(imgIdx - 1);
+      if (e.key === 'ArrowRight' && imgIdx < visImgs.length - 1) onImgChange(imgIdx + 1);
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [imgIdx, visImgs.length, onClose, onImgChange]);
+
+  if (!currentUrl) return null;
+
+  return (
+    <motion.div className="fixed inset-0 z-[100] flex items-center justify-center p-4 md:p-8"
+      style={{ background: 'rgba(0,0,0,0.88)', backdropFilter: 'blur(10px)' }}
+      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+      onClick={onClose}>
+      <motion.div className="relative w-full max-w-5xl flex flex-col md:flex-row gap-4"
+        initial={{ scale: 0.9, y: 32 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.88, opacity: 0 }}
+        transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+        onClick={(e) => e.stopPropagation()}
+        style={{ maxHeight: '90vh' }}>
+
+        <div className="flex-1 relative rounded-2xl overflow-hidden" style={{ minHeight: 300, maxHeight: '85vh' }}>
+          <img src={currentUrl} className="w-full h-full object-cover" alt="" />
+          {(['top-3 left-3 border-t-2 border-l-2','top-3 right-3 border-t-2 border-r-2','bottom-3 left-3 border-b-2 border-l-2','bottom-3 right-3 border-b-2 border-r-2'] as const).map((cls, ci) => (
+            <div key={ci} className={`absolute w-6 h-6 pointer-events-none ${cls}`} style={{ borderColor: accent }} />
+          ))}
+          {imgIdx > 0 && (
+            <button className="absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full flex items-center justify-center"
+              style={{ background: 'rgba(0,0,0,0.65)', border: '1px solid rgba(255,255,255,0.14)' }}
+              onClick={() => onImgChange(imgIdx - 1)}>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5"><path d="m15 18-6-6 6-6"/></svg>
+            </button>
+          )}
+          {imgIdx < visImgs.length - 1 && (
+            <button className="absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full flex items-center justify-center"
+              style={{ background: 'rgba(0,0,0,0.65)', border: '1px solid rgba(255,255,255,0.14)' }}
+              onClick={() => onImgChange(imgIdx + 1)}>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5"><path d="m9 18 6-6-6-6"/></svg>
+            </button>
+          )}
+          {visImgs.length > 1 && (
+            <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex gap-1.5">
+              {visImgs.map((_, i) => (
+                <button key={i} onClick={() => onImgChange(i)} className="rounded-full transition-all"
+                  style={{ width: i === imgIdx ? 20 : 6, height: 6, background: i === imgIdx ? accent : 'rgba(255,255,255,0.3)' }} />
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="md:w-64 flex-shrink-0 flex flex-col gap-3" style={{ maxHeight: '85vh' }}>
+          <div className="flex justify-end">
+            <button className="w-9 h-9 rounded-full flex items-center justify-center"
+              style={{ background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.12)' }}
+              onClick={onClose}>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5"><path d="M18 6 6 18M6 6l12 12"/></svg>
+            </button>
+          </div>
+
+          <div className="flex-1 rounded-2xl p-5 overflow-y-auto"
+            style={{ background: 'rgba(8,12,24,0.96)', border: `1px solid ${accent}28` }}>
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full mb-4"
+              style={{ background: `${accent}18`, border: `1px solid ${accent}40` }}>
+              <div className="w-1.5 h-1.5 rounded-full" style={{ background: accent }} />
+              <span style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.58rem', color: accent, textTransform: 'uppercase', letterSpacing: '0.2em' }}>
+                {item.realm === 'star' ? 'Star Realm' : 'Day Realm'}
+              </span>
+            </div>
+
+            <h2 style={{ fontFamily: 'Cinzel, serif', fontSize: '0.95rem', color: '#F6E3BA', fontWeight: 700, letterSpacing: '0.1em' }}>
+              {item.model ?? 'Unknown Engine'}
+            </h2>
+
+            {item.user_name && (
+              <div className="flex items-center gap-2 mt-3">
+                {item.user_picture ? (
+                  <img src={item.user_picture} className="w-6 h-6 rounded-full" alt="" />
+                ) : (
+                  <div className="w-6 h-6 rounded-full flex items-center justify-center"
+                    style={{ background: `${accent}25`, border: `1px solid ${accent}44` }}>
+                    <span style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.5rem', color: accent, fontWeight: 700 }}>
+                      {item.user_name.split(' ').map(w => w[0]).join('').toUpperCase().slice(0, 2)}
+                    </span>
+                  </div>
+                )}
+                <span style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.68rem', color: accent }}>{item.user_name}</span>
+              </div>
+            )}
+
+            {item.created_at && (
+              <p style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.58rem', color: 'rgba(255,255,255,0.22)', marginTop: 4 }}>
+                {new Date(item.created_at).toLocaleString()}
+              </p>
+            )}
+
+            {item.prompt && (
+              <div className="mt-4 pt-4" style={{ borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+                <p style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.55rem', color: 'rgba(246,196,67,0.45)', textTransform: 'uppercase', letterSpacing: '0.22em', marginBottom: 6 }}>The Incantation</p>
+                <p style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.75rem', color: 'rgba(248,250,252,0.52)', lineHeight: 1.7, fontStyle: 'italic' }}>"{item.prompt}"</p>
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-2 flex-shrink-0">
+            {item.prompt && (
+              <motion.button onClick={onClone}
+                className="w-full flex items-center justify-center gap-2 rounded-xl py-3 font-bold uppercase tracking-widest text-white"
+                style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.68rem', background: 'linear-gradient(135deg,#8b5cf6,#6d28d9)', boxShadow: '0 0 24px rgba(139,92,246,0.4)' }}
+                whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.97 }}>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48 2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48 2.83-2.83"/></svg>
+                Clone Incantation
+              </motion.button>
+            )}
+          </div>
+        </div>
+      </motion.div>
+    </motion.div>
   );
 }
