@@ -1,8 +1,9 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useLocation } from 'wouter';
 import { SiteNav } from '../components/SiteNav';
 import { apiFetch } from '../lib/api';
+import { extractTags } from '../lib/utils';
 
 const CHARS = [
   { img: 'char-mage.png',    name: 'The Arcanist',    role: 'Conjures visions from raw thought',  accent: '#10b981', glow: 'rgba(16,185,129,0.35)',  lore: 'Master of the emerald arts, the Arcanist channels pure creative energy into form. Her grimoire holds a thousand spells yet uncast.' },
@@ -42,8 +43,19 @@ export function DiscoverPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [realmFilter, setRealmFilter] = useState<'all' | 'day' | 'star'>('all');
   const [sortMode, setSortMode] = useState<'recent' | 'trending'>('recent');
+  const [tagFilter, setTagFilter] = useState<string | null>(null);
   const [, navigate] = useLocation();
   const char = CHARS[activeChar];
+
+  const topTags = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const item of feed) {
+      for (const tag of extractTags(item.prompt)) {
+        counts[tag] = (counts[tag] ?? 0) + 1;
+      }
+    }
+    return Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 18).map(([tag, count]) => ({ tag, count }));
+  }, [feed]);
 
   const loadFeed = useCallback(async (reset = false) => {
     if (loading) return;
@@ -97,6 +109,7 @@ export function DiscoverPage() {
     .filter(item => getThumb(item))
     .filter(item => realmFilter === 'all' || item.realm === realmFilter)
     .filter(item => !searchQuery.trim() || (item.prompt ?? '').toLowerCase().includes(searchQuery.toLowerCase()) || (item.user_name ?? '').toLowerCase().includes(searchQuery.toLowerCase()))
+    .filter(item => !tagFilter || (item.prompt ?? '').toLowerCase().includes(tagFilter))
     .sort(() => sortMode === 'trending' ? Math.random() - 0.5 : 0);
 
   return (
@@ -245,12 +258,59 @@ export function DiscoverPage() {
               </div>
 
               {/* Result count */}
-              {(searchQuery || realmFilter !== 'all') && (
-                <span style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.65rem', color: 'rgba(255,255,255,0.25)', letterSpacing: '0.08em' }}>
-                  {feedWithThumbs.length} results
-                </span>
+              {(searchQuery || realmFilter !== 'all' || tagFilter) && (
+                <div className="flex items-center gap-2">
+                  <span style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.65rem', color: 'rgba(255,255,255,0.25)', letterSpacing: '0.08em' }}>
+                    {feedWithThumbs.length} results
+                  </span>
+                  {tagFilter && (
+                    <button onClick={() => setTagFilter(null)}
+                      className="flex items-center gap-1 px-2 py-0.5 rounded-full"
+                      style={{ background: 'rgba(139,92,246,0.15)', border: '1px solid rgba(139,92,246,0.3)', color: '#a78bfa', fontFamily: 'Outfit, sans-serif', fontSize: '0.55rem', cursor: 'pointer' }}>
+                      #{tagFilter}
+                      <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M18 6 6 18M6 6l12 12"/></svg>
+                    </button>
+                  )}
+                </div>
               )}
             </div>
+
+            {/* Tag Cloud */}
+            {topTags.length > 0 && (
+              <motion.div className="mb-6"
+                initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }}>
+                <div className="flex items-center gap-2 mb-3">
+                  <span style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.55rem', letterSpacing: '0.2em', textTransform: 'uppercase', color: 'rgba(139,92,246,0.55)' }}>
+                    Top Tags
+                  </span>
+                  <div style={{ flex: 1, height: 1, background: 'rgba(139,92,246,0.12)' }} />
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {topTags.map(({ tag, count }) => {
+                    const active = tagFilter === tag;
+                    const size = count > 5 ? '0.7rem' : count > 3 ? '0.65rem' : '0.6rem';
+                    return (
+                      <motion.button key={tag} onClick={() => setTagFilter(active ? null : tag)}
+                        className="px-2.5 py-1 rounded-xl"
+                        style={{
+                          fontFamily: 'Outfit, sans-serif', fontSize: size, letterSpacing: '0.08em',
+                          background: active ? 'rgba(139,92,246,0.2)' : 'rgba(255,255,255,0.04)',
+                          border: `1px solid ${active ? 'rgba(139,92,246,0.45)' : 'rgba(255,255,255,0.08)'}`,
+                          color: active ? '#a78bfa' : 'rgba(255,255,255,0.3)',
+                          cursor: 'pointer', boxShadow: active ? '0 0 12px rgba(139,92,246,0.2)' : 'none',
+                        }}
+                        whileHover={{ background: active ? 'rgba(139,92,246,0.25)' : 'rgba(255,255,255,0.08)', scale: 1.05 }}
+                        whileTap={{ scale: 0.95 }}>
+                        #{tag}
+                        {count > 1 && (
+                          <span style={{ marginLeft: 4, opacity: 0.45, fontSize: '0.5rem' }}>{count}</span>
+                        )}
+                      </motion.button>
+                    );
+                  })}
+                </div>
+              </motion.div>
+            )}
 
             {/* Feed loading skeleton */}
             {loading && feedWithThumbs.length === 0 && (

@@ -24,3 +24,23 @@ export function timeAgo(iso?: string): string {
   if (h < 24) return `${h}h ago`;
   return `${Math.floor(h / 24)}d ago`;
 }
+
+const STOP_WORDS = new Set([
+  'a','an','the','with','and','or','of','in','on','at','to','for','is','are','was','were',
+  'it','its','be','by','as','from','that','this','into','over','under','through','very',
+  'highly','ultra','more','some','her','his','their','which','where','when','who','how',
+  'not','but','also','after','style','view','shot','light','render','detail','detailed',
+  'beautiful','stunning','amazing','perfect','incredible','masterpiece','quality','best',
+  'image','photo','picture','illustration','concept','art','digital','3d','hd','4k','8k',
+]);
+
+export function extractTags(prompt?: string): string[] {
+  if (!prompt) return [];
+  const words = prompt
+    .toLowerCase()
+    .replace(/[^a-z0-9\s-]/g, '')
+    .split(/\s+/)
+    .filter(w => w.length > 3 && !STOP_WORDS.has(w));
+  const seen = new Set<string>();
+  return words.filter(w => seen.has(w) ? false : (seen.add(w), true)).slice(0, 5);
+}

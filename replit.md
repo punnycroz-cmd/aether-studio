@@ -24,17 +24,32 @@ React + Vite + Tailwind + Framer Motion social prompt marketplace.
 - `/` — Landing page
 - `/forge` — Image generation (requires auth; guests blocked)
 - `/vault` — Personal image history
-- `/feed` — Social feed (For You / Trending / Following tabs)
-- `/discover` — Public gallery with search, realm filter (Day/Star), sort (Recent/Trending)
+- `/feed` — Social feed (For You / Trending / Following tabs) + Creator Spotlight + Best of Week
+- `/discover` — Public gallery with search, realm filter (Day/Star), sort (Recent/Trending), **tag cloud filter**
 - `/store` — Grimoire Store: 6 prompt packs with credits unlock system
-- `/challenges` — Grand Trials: weekly challenges with countdown + prizes
-- `/profile` — User profile: gallery, saved prompts, incantation history + daily credits
+- `/challenges` — Grand Trials: weekly challenges with countdown + prizes + **leaderboard podium + voting**
+- `/profile` — User profile: gallery, saved prompts, incantation history, **boards tab**, **following tab**
+- `/profile/:username` — Public creator profile page
 
 ### Key Components
-- `SiteNav` — Full nav with Feed/Discover/Store/Challenges/Forge tabs + user avatar dropdown + credits badge
-- `PromptCard` — Shared social card with like, save, remix, copy prompt actions
-- `useLocalStore` — localStorage-persisted likes, saves, collections, credits
+- `SiteNav` — Full nav with Feed/Discover/Store/Challenges/Forge tabs + user avatar dropdown + credits badge + **notifications bell** + **daily streak badge**
+- `PromptCard` — Shared social card with like, save, remix, copy, **tag pills**, **star rating badge**, **share-card PNG**, **remix tree**, **save to board**, **creator profile link**
+- `CommentsModal` — Comments with **1–5 star rating** submission
+- `NotificationsPanel` — Slide-in panel for likes/follows/remix notifications
+- `RemixTreeModal` — Visual remix ancestry tree
+- `SaveToBoardModal` — Save prompt to named boards/collections
+- `CreatorProfilePage` — Public profile: avatar, bio, follower count, prompt grid
+- `useLocalStore` — localStorage-persisted: likes, saves, collections, credits, **notifications**, **streak**, **ratings**, **remixTree**, **boards**
 - `useAuth` — Google Sign-In (GIS), guest mode, session via `aether_session` cookie
+
+### Social Features (localStorage-only)
+- **Tags**: auto-extracted from prompts via `extractTags()` in `lib/utils.ts` (top 5 meaningful words, stop-words filtered)
+- **Ratings**: 1–5 stars per prompt, stored per request_id
+- **Boards**: named collections users can save prompts into
+- **Daily Streak**: tracked with localStorage, badge shown in nav
+- **Notifications**: like/follow/remix events, bell badge + slide-in panel
+- **Remix Tree**: tracks parent → child remix relationships
+- **Challenge Votes**: per-challenge leaderboard votes stored locally
 
 ### Auth
 - Google OAuth via GIS `renderButton` (Client ID: `206665134027-80oiqn378dq1jo49lgtmaueu0p30mf9a`)
