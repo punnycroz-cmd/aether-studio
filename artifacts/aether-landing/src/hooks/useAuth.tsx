@@ -6,6 +6,7 @@ interface AetherUser {
   email: string;
   name: string;
   picture?: string;
+  isGuest?: boolean;
 }
 
 interface AuthCtx {
@@ -13,14 +14,23 @@ interface AuthCtx {
   loading: boolean;
   gisReady: boolean;
   handleGoogleCredential: (credential: string) => Promise<void>;
+  continueAsGuest: () => void;
   signOut: () => Promise<void>;
 }
+
+const GUEST_USER: AetherUser = {
+  uid: 'guest',
+  email: 'guest@aether.local',
+  name: 'Guest',
+  isGuest: true,
+};
 
 const Ctx = createContext<AuthCtx>({
   user: null,
   loading: true,
   gisReady: false,
   handleGoogleCredential: async () => {},
+  continueAsGuest: () => {},
   signOut: async () => {},
 });
 
@@ -40,19 +50,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  useEffect(() => {
-    fetchMe();
-  }, [fetchMe]);
+  useEffect(() => { fetchMe(); }, [fetchMe]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-
     const existingScript = document.getElementById('gsi-script');
-    if (existingScript) {
-      setGisReady(true);
-      return;
-    }
-
+    if (existingScript) { setGisReady(true); return; }
     const script = document.createElement('script');
     script.id = 'gsi-script';
     script.src = 'https://accounts.google.com/gsi/client';
@@ -70,13 +73,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(data.user);
   }, []);
 
+  const continueAsGuest = useCallback(() => {
+    setUser(GUEST_USER);
+  }, []);
+
   const signOut = useCallback(async () => {
     await apiFetch('/auth/logout', { method: 'POST' }).catch(() => {});
     setUser(null);
   }, []);
 
   return (
-    <Ctx.Provider value={{ user, loading, gisReady, handleGoogleCredential, signOut }}>
+    <Ctx.Provider value={{ user, loading, gisReady, handleGoogleCredential, continueAsGuest, signOut }}>
       {children}
     </Ctx.Provider>
   );

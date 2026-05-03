@@ -41,7 +41,7 @@ const FILTERS: { label: string; value: Realm }[] = [
 ];
 
 export function VaultPage() {
-  const { user, loading: authLoading } = useAuth();
+  const { user, loading: authLoading, continueAsGuest } = useAuth();
   const [filter, setFilter]       = useState<Realm>('all');
   const [showHidden, setShowHidden] = useState(false);
   const [entries, setEntries]     = useState<VaultEntry[]>([]);
@@ -159,6 +159,17 @@ export function VaultPage() {
                 text="signin_with"
                 width={280}
               />
+              <div className="flex items-center gap-3" style={{ width: 280 }}>
+                <div style={{ flex: 1, height: 1, background: 'rgba(255,255,255,0.07)' }} />
+                <span style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.55rem', color: 'rgba(255,255,255,0.2)', letterSpacing: '0.15em' }}>OR</span>
+                <div style={{ flex: 1, height: 1, background: 'rgba(255,255,255,0.07)' }} />
+              </div>
+              <motion.button onClick={continueAsGuest}
+                style={{ width: 280, fontFamily: 'Outfit, sans-serif', fontSize: '0.62rem', letterSpacing: '0.18em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.3)', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 12, padding: '10px 0', cursor: 'pointer' }}
+                whileHover={{ color: 'rgba(255,255,255,0.55)', background: 'rgba(255,255,255,0.06)' }}
+                whileTap={{ scale: 0.97 }}>
+                Browse as Guest
+              </motion.button>
             </motion.div>
           )}
 

@@ -42,7 +42,7 @@ interface JobResult {
 type GenStatus = 'idle' | 'pending' | 'processing' | 'done' | 'error';
 
 export function ForgePage() {
-  const { user, loading: authLoading } = useAuth();
+  const { user, loading: authLoading, continueAsGuest } = useAuth();
   const [realm, setRealm]       = useState<'day' | 'star'>('day');
   const [model, setModel]       = useState('Gen');
   const [aspect, setAspect]     = useState('1:1');
@@ -110,7 +110,6 @@ export function ForgePage() {
 
   async function manifest() {
     if (genStatus === 'pending' || genStatus === 'processing') return;
-    if (!user) { signInWithGoogle(); return; }
     if (!prompt.trim()) return;
 
     setGenStatus('pending');
@@ -209,8 +208,8 @@ export function ForgePage() {
 
             {/* Auth prompt */}
             {!authLoading && !user && (
-              <div className="flex flex-col items-center gap-2 py-2">
-                <p style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.6rem', color: 'rgba(255,255,255,0.35)', letterSpacing: '0.18em', textTransform: 'uppercase', marginBottom: 4 }}>
+              <div className="flex flex-col items-center gap-3 py-2">
+                <p style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.6rem', color: 'rgba(255,255,255,0.35)', letterSpacing: '0.18em', textTransform: 'uppercase', marginBottom: 2 }}>
                   Sign in to conjure
                 </p>
                 <GoogleSignInButton
@@ -219,7 +218,31 @@ export function ForgePage() {
                   text="signin_with"
                   width={240}
                 />
+                <div className="flex items-center gap-2 w-full px-2">
+                  <div style={{ flex: 1, height: 1, background: 'rgba(255,255,255,0.07)' }} />
+                  <span style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.52rem', color: 'rgba(255,255,255,0.2)', letterSpacing: '0.15em' }}>OR</span>
+                  <div style={{ flex: 1, height: 1, background: 'rgba(255,255,255,0.07)' }} />
+                </div>
+                <motion.button onClick={continueAsGuest}
+                  className="w-full py-2.5 rounded-xl text-center"
+                  style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.6rem', letterSpacing: '0.18em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.3)', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.07)', cursor: 'pointer' }}
+                  whileHover={{ color: 'rgba(255,255,255,0.55)', background: 'rgba(255,255,255,0.06)' }}
+                  whileTap={{ scale: 0.97 }}>
+                  Continue as Guest
+                </motion.button>
               </div>
+            )}
+
+            {/* Guest banner */}
+            {!authLoading && user?.isGuest && (
+              <motion.div className="flex items-center gap-2 px-3 py-2 rounded-xl"
+                style={{ background: 'rgba(246,196,67,0.06)', border: '1px solid rgba(246,196,67,0.15)' }}
+                initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#f6c443" strokeWidth="2.5"><circle cx="12" cy="12" r="10"/><path d="M12 8v4m0 4h.01"/></svg>
+                <span style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.55rem', color: 'rgba(246,196,67,0.55)', letterSpacing: '0.1em' }}>
+                  Guest mode — results may require sign in
+                </span>
+              </motion.div>
             )}
 
             {/* Realm */}
