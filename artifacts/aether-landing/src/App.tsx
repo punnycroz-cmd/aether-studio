@@ -6,6 +6,7 @@ import { ForgeSection } from './components/sections/ForgeSection';
 import { VaultSection } from './components/sections/VaultSection';
 import { DiscoverSection } from './components/sections/DiscoverSection';
 import { CraftSection } from './components/sections/CraftSection';
+import { ForgeDemoSection } from './components/sections/ForgeDemoSection';
 import { CloseSection } from './components/sections/CloseSection';
 import { SiteNav } from './components/SiteNav';
 
@@ -15,16 +16,18 @@ const SECTION_BG = [
   '#F6E3BA',
   '#080c1a',
   '#f1f7f4',
+  '#07101c',
   '#07090f',
 ];
 
 const LANTERN_POS: { x: string; y: string; scale: number; opacity: number }[] = [
-  { x: '50vw', y: '35vh', scale: 1.6, opacity: 0.85 },
-  { x: '10vw', y: '14vh', scale: 0.85, opacity: 0.6 },
-  { x: '85vw', y: '78vh', scale: 0.6, opacity: 0.5 },
-  { x: '80vw', y: '14vh', scale: 1.0, opacity: 0.7 },
-  { x: '14vw', y: '78vh', scale: 0.8, opacity: 0.55 },
-  { x: '50vw', y: '30vh', scale: 2.2, opacity: 0 },
+  { x: '50vw', y: '35vh', scale: 1.6,  opacity: 0.85 },
+  { x: '10vw', y: '14vh', scale: 0.85, opacity: 0.6  },
+  { x: '85vw', y: '78vh', scale: 0.6,  opacity: 0.5  },
+  { x: '80vw', y: '14vh', scale: 1.0,  opacity: 0.7  },
+  { x: '14vw', y: '78vh', scale: 0.8,  opacity: 0.55 },
+  { x: '88vw', y: '10vh', scale: 0.7,  opacity: 0.45 },
+  { x: '50vw', y: '30vh', scale: 2.2,  opacity: 0    },
 ];
 
 export default function App() {
@@ -83,6 +86,7 @@ export default function App() {
       <VaultSection />
       <DiscoverSection />
       <CraftSection />
+      <ForgeDemoSection />
       <CloseSection />
     </div>
   );

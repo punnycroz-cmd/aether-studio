@@ -11,7 +11,7 @@ export function CloseSection() {
   return (
     <section
       id="close"
-      data-section="5"
+      data-section="6"
       ref={ref}
       className="relative w-full overflow-hidden flex flex-col items-center justify-center"
       style={{ height: '100svh', minHeight: 600, background: '#07090f' }}
