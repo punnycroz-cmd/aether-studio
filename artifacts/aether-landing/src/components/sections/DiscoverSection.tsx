@@ -116,7 +116,22 @@ export function DiscoverSection() {
               <img
                 src={`${import.meta.env.BASE_URL}assets/${c.img}`}
                 alt={c.name}
-                className="relative z-10 w-full h-full object-cover object-top"
+                className="relative z-10 w-full h-full object-contain object-bottom"
+                style={{ padding: '8% 10% 0' }}
+              />
+              {/* Bottom fog fade */}
+              <div
+                className="absolute bottom-0 left-0 right-0 h-1/3 z-15 pointer-events-none"
+                style={{
+                  background: `linear-gradient(to top, rgba(5,8,20,0.95) 0%, rgba(5,8,20,0.5) 50%, transparent 100%)`,
+                }}
+              />
+              {/* Side fog fade */}
+              <div
+                className="absolute inset-0 z-15 pointer-events-none"
+                style={{
+                  background: `radial-gradient(ellipse 100% 100% at 50% 100%, transparent 40%, rgba(5,8,20,0.7) 100%)`,
+                }}
               />
               {/* Shimmer sweep */}
               <motion.div
