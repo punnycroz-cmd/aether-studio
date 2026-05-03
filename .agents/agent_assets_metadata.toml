@@ -18,3 +18,33 @@ id = "HDhdJN3alYlidcuMexmwM"
 uri = "file://artifacts/aether-intro/public/assets/parchment.png"
 type = "image"
 title = "Parchment texture"
+
+[[generated]]
+id = "DdqzMl8KqYkISJHVHq2Gu"
+uri = "file://artifacts/aether-landing/public/assets/hero-bg.png"
+type = "image"
+title = "Hero dark mystical atmosphere"
+
+[[generated]]
+id = "riGTvhkpkyALxUQWqky-e"
+uri = "file://artifacts/aether-landing/public/assets/gallery-landscape.png"
+type = "image"
+title = "Fantasy landscape art"
+
+[[generated]]
+id = "u6jln5KfWmke9sQ-f6ibl"
+uri = "file://artifacts/aether-landing/public/assets/gallery-portrait.png"
+type = "image"
+title = "Magical portrait art"
+
+[[generated]]
+id = "d5AA3NZZVU-6dkUODd5n8"
+uri = "file://artifacts/aether-landing/public/assets/gallery-architectural.png"
+type = "image"
+title = "Architectural magical structure"
+
+[[generated]]
+id = "djUA_qzPESSBBSLWpK8On"
+uri = "file://artifacts/aether-landing/public/assets/grimoire-book.png"
+type = "image"
+title = "Ornate grimoire spellbook"
