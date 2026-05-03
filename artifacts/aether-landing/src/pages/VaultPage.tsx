@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { SiteNav } from '../components/SiteNav';
 import { useAuth } from '../hooks/useAuth';
+import { GoogleSignInButton } from '../components/GoogleSignInButton';
 import { apiFetch } from '../lib/api';
 
 type Realm = 'all' | 'day' | 'star';
@@ -40,7 +41,7 @@ const FILTERS: { label: string; value: Realm }[] = [
 ];
 
 export function VaultPage() {
-  const { user, loading: authLoading, signInWithGoogle } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const [filter, setFilter]       = useState<Realm>('all');
   const [showHidden, setShowHidden] = useState(false);
   const [entries, setEntries]     = useState<VaultEntry[]>([]);
@@ -147,18 +148,17 @@ export function VaultPage() {
 
           {/* Not logged in */}
           {!authLoading && !user && (
-            <motion.div className="text-center py-24"
+            <motion.div className="flex flex-col items-center gap-5 py-24"
               initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-              <p style={{ fontFamily: 'Cinzel, serif', fontSize: '1.1rem', color: 'rgba(255,255,255,0.3)', letterSpacing: '0.15em', marginBottom: 20 }}>
+              <p style={{ fontFamily: 'Cinzel, serif', fontSize: '1.1rem', color: 'rgba(255,255,255,0.3)', letterSpacing: '0.15em' }}>
                 The Grimoire awaits your presence
               </p>
-              <motion.button onClick={signInWithGoogle}
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-xl font-bold uppercase tracking-widest"
-                style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.68rem', background: 'rgba(246,196,67,0.1)', border: '1px solid rgba(246,196,67,0.3)', color: 'rgba(246,196,67,0.7)', cursor: 'pointer' }}
-                whileHover={{ background: 'rgba(246,196,67,0.16)' }}>
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M12.545 10.239v3.821h5.445c-.712 2.315-2.647 3.972-5.445 3.972-3.332 0-6.033-2.701-6.033-6.032s2.701-6.032 6.033-6.032c1.498 0 2.866.549 3.921 1.453l2.814-2.814C17.503 2.988 15.139 2 12.545 2 7.021 2 2.543 6.477 2.543 12s4.478 10 10.002 10c8.396 0 10.249-7.85 9.426-11.748l-9.426-.013z"/></svg>
-                Open your Grimoire
-              </motion.button>
+              <GoogleSignInButton
+                theme="filled_black"
+                size="large"
+                text="signin_with"
+                width={280}
+              />
             </motion.div>
           )}
 

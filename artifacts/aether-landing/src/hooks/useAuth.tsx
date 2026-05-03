@@ -11,20 +11,23 @@ interface AetherUser {
 interface AuthCtx {
   user: AetherUser | null;
   loading: boolean;
-  signInWithGoogle: () => void;
+  gisReady: boolean;
+  handleGoogleCredential: (credential: string) => Promise<void>;
   signOut: () => Promise<void>;
 }
 
 const Ctx = createContext<AuthCtx>({
   user: null,
   loading: true,
-  signInWithGoogle: () => {},
+  gisReady: false,
+  handleGoogleCredential: async () => {},
   signOut: async () => {},
 });
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AetherUser | null>(null);
   const [loading, setLoading] = useState(true);
+  const [gisReady, setGisReady] = useState(false);
 
   const fetchMe = useCallback(async () => {
     try {
@@ -43,45 +46,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
+
+    const existingScript = document.getElementById('gsi-script');
+    if (existingScript) {
+      setGisReady(true);
+      return;
+    }
+
     const script = document.createElement('script');
+    script.id = 'gsi-script';
     script.src = 'https://accounts.google.com/gsi/client';
     script.async = true;
     script.defer = true;
+    script.onload = () => setGisReady(true);
     document.head.appendChild(script);
-    return () => { document.head.removeChild(script); };
   }, []);
 
-  const signInWithGoogle = useCallback(() => {
-    const w = window as Window & {
-      google?: {
-        accounts: {
-          id: {
-            initialize: (opts: Record<string, unknown>) => void;
-            prompt: () => void;
-          };
-        };
-      };
-    };
-    if (!w.google?.accounts?.id) {
-      alert('Google Sign-In is loading, please try again in a moment.');
-      return;
-    }
-    w.google.accounts.id.initialize({
-      client_id: GOOGLE_CLIENT_ID,
-      callback: async (response: { credential: string }) => {
-        try {
-          const data = await apiFetch<{ user: AetherUser }>('/auth/google', {
-            method: 'POST',
-            body: JSON.stringify({ id_token: response.credential }),
-          });
-          setUser(data.user);
-        } catch (e) {
-          console.error('Google auth failed', e);
-          alert('Sign-in failed. Please try again.');
-        }
-      },
+  const handleGoogleCredential = useCallback(async (credential: string) => {
+    const data = await apiFetch<{ user: AetherUser }>('/auth/google', {
+      method: 'POST',
+      body: JSON.stringify({ id_token: credential }),
     });
-    w.google.accounts.id.prompt();
+    setUser(data.user);
   }, []);
 
   const signOut = useCallback(async () => {
@@ -90,7 +76,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <Ctx.Provider value={{ user, loading, signInWithGoogle, signOut }}>
+    <Ctx.Provider value={{ user, loading, gisReady, handleGoogleCredential, signOut }}>
       {children}
     </Ctx.Provider>
   );

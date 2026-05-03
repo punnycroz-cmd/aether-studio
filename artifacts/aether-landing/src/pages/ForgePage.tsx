@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { SiteNav } from '../components/SiteNav';
 import { useAuth } from '../hooks/useAuth';
+import { GoogleSignInButton } from '../components/GoogleSignInButton';
 import { apiFetch, DAY_MODELS, STAR_MODELS, ASPECT_CHOICES, QUALITY_CHOICES } from '../lib/api';
 
 const ORACLE_PROMPTS = [
@@ -41,7 +42,7 @@ interface JobResult {
 type GenStatus = 'idle' | 'pending' | 'processing' | 'done' | 'error';
 
 export function ForgePage() {
-  const { user, loading: authLoading, signInWithGoogle } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const [realm, setRealm]       = useState<'day' | 'star'>('day');
   const [model, setModel]       = useState('Gen');
   const [aspect, setAspect]     = useState('1:1');
@@ -208,13 +209,17 @@ export function ForgePage() {
 
             {/* Auth prompt */}
             {!authLoading && !user && (
-              <motion.button onClick={signInWithGoogle}
-                className="w-full flex items-center justify-center gap-2 py-3 rounded-xl font-bold uppercase tracking-widest"
-                style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.62rem', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.12)', color: 'rgba(255,255,255,0.6)', cursor: 'pointer' }}
-                whileHover={{ background: 'rgba(255,255,255,0.09)' }}>
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M12.545 10.239v3.821h5.445c-.712 2.315-2.647 3.972-5.445 3.972-3.332 0-6.033-2.701-6.033-6.032s2.701-6.032 6.033-6.032c1.498 0 2.866.549 3.921 1.453l2.814-2.814C17.503 2.988 15.139 2 12.545 2 7.021 2 2.543 6.477 2.543 12s4.478 10 10.002 10c8.396 0 10.249-7.85 9.426-11.748l-9.426-.013z"/></svg>
-                Sign in to Conjure
-              </motion.button>
+              <div className="flex flex-col items-center gap-2 py-2">
+                <p style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.6rem', color: 'rgba(255,255,255,0.35)', letterSpacing: '0.18em', textTransform: 'uppercase', marginBottom: 4 }}>
+                  Sign in to conjure
+                </p>
+                <GoogleSignInButton
+                  theme="filled_black"
+                  size="large"
+                  text="signin_with"
+                  width={240}
+                />
+              </div>
             )}
 
             {/* Realm */}
