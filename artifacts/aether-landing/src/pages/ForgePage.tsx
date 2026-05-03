@@ -57,8 +57,22 @@ export function ForgePage() {
   const [images, setImages]     = useState<string[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
+  const [promptHistory, setPromptHistory] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem('aether_prompt_history') ?? '[]'); }
+    catch { return []; }
+  });
 
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  function saveToHistory(p: string) {
+    const trimmed = p.trim();
+    if (!trimmed) return;
+    setPromptHistory(prev => {
+      const next = [trimmed, ...prev.filter(h => h !== trimmed)].slice(0, 8);
+      localStorage.setItem('aether_prompt_history', JSON.stringify(next));
+      return next;
+    });
+  }
 
   const accent     = realm === 'day' ? '#10b981' : '#8b5cf6';
   const accentGlow = realm === 'day' ? 'rgba(16,185,129,0.26)' : 'rgba(139,92,246,0.26)';
@@ -132,6 +146,8 @@ export function ForgePage() {
     setImages([]);
     setErrorMsg(null);
     setRequestId(null);
+
+    saveToHistory(prompt);
 
     if (user?.isGuest) {
       await guestMockGenerate();
@@ -304,6 +320,48 @@ export function ForgePage() {
                 animate={oraclePulse ? { boxShadow: [`0 0 0 2px ${accent}55`, '0 0 0 0px transparent'] } : {}}
                 transition={{ duration: 0.5 }}
                 style={{ fontFamily: 'Outfit, sans-serif', background: 'rgba(255,255,255,0.04)', border: `1px solid ${prompt ? accent + '55' : 'rgba(255,255,255,0.07)'}`, color: '#f8fafc', lineHeight: 1.65, transition: 'border-color 0.3s' }} />
+
+              {/* Prompt history chips */}
+              {promptHistory.length > 0 && (
+                <div className="mt-2.5">
+                  <div className="flex items-center gap-1.5 mb-1.5">
+                    <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.2)" strokeWidth="2.5"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+                    <span style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.5rem', color: 'rgba(255,255,255,0.2)', letterSpacing: '0.18em', textTransform: 'uppercase' }}>
+                      Past Incantations
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {promptHistory.map((h, i) => (
+                      <motion.button
+                        key={i}
+                        onClick={() => setPrompt(h)}
+                        title={h}
+                        className="max-w-full text-left rounded-lg px-2.5 py-1"
+                        style={{
+                          fontFamily: 'Outfit, sans-serif',
+                          fontSize: '0.58rem',
+                          color: prompt === h ? accent : 'rgba(255,255,255,0.32)',
+                          background: prompt === h ? `${accent}14` : 'rgba(255,255,255,0.03)',
+                          border: `1px solid ${prompt === h ? accent + '40' : 'rgba(255,255,255,0.07)'}`,
+                          letterSpacing: '0.04em',
+                          lineHeight: 1.4,
+                          cursor: 'pointer',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                          maxWidth: '100%',
+                          display: 'block',
+                          transition: 'all 0.18s',
+                        }}
+                        whileHover={{ color: accent, background: `${accent}10`, borderColor: `${accent}33` }}
+                        whileTap={{ scale: 0.96 }}
+                      >
+                        {h.length > 52 ? h.slice(0, 52) + '…' : h}
+                      </motion.button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Wards */}
