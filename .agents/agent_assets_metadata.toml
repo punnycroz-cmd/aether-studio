@@ -1,0 +1,20 @@
+uploads = []
+outputs = []
+
+[[generated]]
+id = "-r6a2yU5NIf6U0iT-TpHS"
+uri = "file://artifacts/aether-intro/public/assets/emerald-mist.png"
+type = "image"
+title = "Emerald mist background"
+
+[[generated]]
+id = "xc2VKhCEdbU1CTDqsSx8M"
+uri = "file://artifacts/aether-intro/public/assets/grimoire.png"
+type = "image"
+title = "Grimoire book"
+
+[[generated]]
+id = "HDhdJN3alYlidcuMexmwM"
+uri = "file://artifacts/aether-intro/public/assets/parchment.png"
+type = "image"
+title = "Parchment texture"
