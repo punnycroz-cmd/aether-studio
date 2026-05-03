@@ -24,7 +24,7 @@ const LANTERN_POS: { x: string; y: string; scale: number; opacity: number }[] = 
   { x: '85vw', y: '78vh', scale: 0.6, opacity: 0.5 },
   { x: '80vw', y: '14vh', scale: 1.0, opacity: 0.7 },
   { x: '14vw', y: '78vh', scale: 0.8, opacity: 0.55 },
-  { x: '50vw', y: '30vh', scale: 2.2, opacity: 1.0 },
+  { x: '50vw', y: '30vh', scale: 2.2, opacity: 0 },
 ];
 
 export default function App() {
