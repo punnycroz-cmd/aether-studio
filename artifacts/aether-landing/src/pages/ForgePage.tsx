@@ -122,25 +122,10 @@ export function ForgePage() {
     }
   }, [stopPoll]);
 
-  async function guestMockGenerate() {
-    setGenStatus('processing');
-    const aspectMap: Record<string, string> = {
-      '1:1': '512/512', '16:9': '512/288', '5:2': '512/205',
-      '4:5': '410/512', '4:7': '292/512',
-    };
-    const [w, h] = (aspectMap[aspect] ?? '512/512').split('/');
-    const baseSeed = Array.from(prompt).reduce((a, c) => a + c.charCodeAt(0), 0);
-    await new Promise(r => setTimeout(r, 2800));
-    const imgs = [0, 13, 27, 41].map(
-      offset => `https://picsum.photos/seed/${baseSeed + offset}/${w}/${h}`
-    );
-    setImages(imgs);
-    setGenStatus('done');
-  }
-
   async function manifest() {
     if (genStatus === 'pending' || genStatus === 'processing') return;
     if (!prompt.trim()) return;
+    if (!user || user.isGuest) return;
 
     setGenStatus('pending');
     setImages([]);
@@ -148,11 +133,6 @@ export function ForgePage() {
     setRequestId(null);
 
     saveToHistory(prompt);
-
-    if (user?.isGuest) {
-      await guestMockGenerate();
-      return;
-    }
 
     try {
       const body = {
@@ -425,17 +405,30 @@ export function ForgePage() {
               </motion.button>
             ) : null}
 
-            <motion.button onClick={manifest} disabled={isGenerating || !prompt.trim()}
+            <motion.button
+              onClick={manifest}
+              disabled={isGenerating || !prompt.trim() || !user || user.isGuest}
               className="w-full flex items-center justify-center gap-2.5 rounded-xl font-bold uppercase tracking-widest text-white"
-              style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.72rem', height: 52, background: (isGenerating || !prompt.trim()) ? 'rgba(255,255,255,0.05)' : `linear-gradient(135deg,${accent},${accent}bb)`, boxShadow: (isGenerating || !prompt.trim()) ? 'none' : `0 0 36px ${accentGlow}`, cursor: (isGenerating || !prompt.trim()) ? 'not-allowed' : 'pointer', transition: 'background 0.4s, box-shadow 0.4s' }}
-              whileHover={(!isGenerating && !!prompt.trim()) ? { scale: 1.02 } : {}}
-              whileTap={(!isGenerating && !!prompt.trim()) ? { scale: 0.97 } : {}}>
+              style={{
+                fontFamily: 'Outfit, sans-serif', fontSize: '0.72rem', height: 52,
+                background: (isGenerating || !prompt.trim() || !user || user.isGuest) ? 'rgba(255,255,255,0.05)' : `linear-gradient(135deg,${accent},${accent}bb)`,
+                boxShadow: (isGenerating || !prompt.trim() || !user || user.isGuest) ? 'none' : `0 0 36px ${accentGlow}`,
+                cursor: (isGenerating || !prompt.trim() || !user || user.isGuest) ? 'not-allowed' : 'pointer',
+                transition: 'background 0.4s, box-shadow 0.4s',
+              }}
+              whileHover={(!isGenerating && !!prompt.trim() && !!user && !user.isGuest) ? { scale: 1.02 } : {}}
+              whileTap={(!isGenerating && !!prompt.trim() && !!user && !user.isGuest) ? { scale: 0.97 } : {}}>
               {isGenerating ? (
                 <>
                   <motion.div className="w-4 h-4 border-2 rounded-full"
                     style={{ borderColor: `${accent} transparent transparent transparent` }}
                     animate={{ rotate: 360 }} transition={{ duration: 0.75, repeat: Infinity, ease: 'linear' }} />
                   {genStatus === 'pending' ? 'Summoning…' : 'Weaving the Aether…'}
+                </>
+              ) : user?.isGuest ? (
+                <>
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                  Sign In to Conjure
                 </>
               ) : (
                 <>
