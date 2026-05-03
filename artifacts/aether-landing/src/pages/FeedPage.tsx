@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { SiteNav } from '../components/SiteNav';
-import { PromptCard, getThumb } from '../components/PromptCard';
+import { PromptCard } from '../components/PromptCard';
+import { getThumb } from '../lib/utils';
 import { useAuth } from '../hooks/useAuth';
 import { apiFetch } from '../lib/api';
 import type { GalleryItem, GalleryResponse } from '../lib/types';
@@ -34,7 +35,11 @@ export function FeedPage() {
       const sorted = tab === 'trending'
         ? [...items].sort(() => Math.random() - 0.5)
         : items;
-      setFeed(prev => reset ? sorted : [...prev, ...sorted]);
+      setFeed(prev => {
+        const merged = reset ? sorted : [...prev, ...sorted];
+        const seen = new Set<string>();
+        return merged.filter(it => seen.has(it.request_id) ? false : (seen.add(it.request_id), true));
+      });
       setHasMore(data.has_more ?? false);
       setCursor(data.next_cursor ?? null);
     } catch { /* noop */ }
