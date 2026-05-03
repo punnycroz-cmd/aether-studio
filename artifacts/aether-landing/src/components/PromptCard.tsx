@@ -21,10 +21,13 @@ export function PromptCard({ item, onClick, baseLikes = 0 }: PromptCardProps) {
     toggleSave, isSaved,
     toggleReaction, getReactions, getMyReaction,
     getCommentCount,
+    followUser, unfollowUser, isFollowing,
   } = useLocalStore();
   const [, navigate] = useLocation();
   const [showComments, setShowComments] = useState(false);
   const [copyFlash, setCopyFlash] = useState(false);
+  const [followFlash, setFollowFlash] = useState<'followed' | 'unfollowed' | null>(null);
+  const [authorHover, setAuthorHover] = useState(false);
 
   const thumb = getThumb(item);
   const accent = item.realm === 'star' ? '#8b5cf6' : '#10b981';
@@ -69,6 +72,19 @@ export function PromptCard({ item, onClick, baseLikes = 0 }: PromptCardProps) {
       setCopyFlash(true);
       setTimeout(() => setCopyFlash(false), 1400);
     }
+  }
+
+  function handleFollow(e: React.MouseEvent) {
+    e.stopPropagation();
+    const name = item.user_name ?? 'Arcanist';
+    if (isFollowing(name)) {
+      unfollowUser(name);
+      setFollowFlash('unfollowed');
+    } else {
+      followUser(name);
+      setFollowFlash('followed');
+    }
+    setTimeout(() => setFollowFlash(null), 1600);
   }
 
   return (
@@ -177,7 +193,14 @@ export function PromptCard({ item, onClick, baseLikes = 0 }: PromptCardProps) {
 
           {/* Author + actions row */}
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
+            {/* Author — hover reveals follow button */}
+            <div
+              className="flex items-center gap-2 min-w-0 cursor-pointer select-none"
+              onMouseEnter={() => setAuthorHover(true)}
+              onMouseLeave={() => setAuthorHover(false)}
+              onClick={handleFollow}
+              title={isFollowing(item.user_name ?? 'Arcanist') ? 'Unfollow' : 'Follow'}
+            >
               {item.user_picture ? (
                 <img src={item.user_picture} alt="" className="w-5 h-5 rounded-full object-cover flex-shrink-0"
                   style={{ border: `1px solid ${accent}40` }} />
@@ -189,15 +212,45 @@ export function PromptCard({ item, onClick, baseLikes = 0 }: PromptCardProps) {
                   </span>
                 </div>
               )}
-              <div className="min-w-0">
+              <div className="min-w-0 flex items-center gap-1.5">
                 <div style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.6rem', color: 'rgba(255,255,255,0.45)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {item.user_name ?? 'Arcanist'}
                 </div>
-                {item.model && (
+                {item.model && !authorHover && !followFlash && (
                   <div style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.5rem', color: 'rgba(255,255,255,0.2)' }}>
                     {timeAgo(item.created_at)}
                   </div>
                 )}
+                {/* Follow indicator — appears on hover or flash */}
+                <AnimatePresence mode="wait">
+                  {followFlash ? (
+                    <motion.span key="flash"
+                      initial={{ opacity: 0, scale: 0.7 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}
+                      style={{
+                        fontFamily: 'Outfit, sans-serif', fontSize: '0.48rem', letterSpacing: '0.1em',
+                        padding: '1px 5px', borderRadius: 4,
+                        background: followFlash === 'followed' ? `${accent}20` : 'rgba(255,255,255,0.06)',
+                        color: followFlash === 'followed' ? accent : 'rgba(255,255,255,0.35)',
+                        border: `1px solid ${followFlash === 'followed' ? accent + '40' : 'rgba(255,255,255,0.1)'}`,
+                        whiteSpace: 'nowrap',
+                      }}>
+                      {followFlash === 'followed' ? '✓ Following' : 'Unfollowed'}
+                    </motion.span>
+                  ) : authorHover ? (
+                    <motion.span key="btn"
+                      initial={{ opacity: 0, x: -4 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }}
+                      style={{
+                        fontFamily: 'Outfit, sans-serif', fontSize: '0.48rem', letterSpacing: '0.1em',
+                        padding: '1px 5px', borderRadius: 4,
+                        background: isFollowing(item.user_name ?? 'Arcanist') ? 'rgba(255,255,255,0.06)' : `${accent}18`,
+                        color: isFollowing(item.user_name ?? 'Arcanist') ? 'rgba(255,255,255,0.4)' : accent,
+                        border: `1px solid ${isFollowing(item.user_name ?? 'Arcanist') ? 'rgba(255,255,255,0.1)' : accent + '40'}`,
+                        whiteSpace: 'nowrap',
+                      }}>
+                      {isFollowing(item.user_name ?? 'Arcanist') ? 'Unfollow' : '+ Follow'}
+                    </motion.span>
+                  ) : null}
+                </AnimatePresence>
               </div>
             </div>
 

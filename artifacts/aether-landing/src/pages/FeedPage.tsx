@@ -4,6 +4,7 @@ import { SiteNav } from '../components/SiteNav';
 import { PromptCard } from '../components/PromptCard';
 import { getThumb } from '../lib/utils';
 import { useAuth } from '../hooks/useAuth';
+import { useLocalStore } from '../hooks/useLocalStore';
 import { apiFetch } from '../lib/api';
 import type { GalleryItem, GalleryResponse } from '../lib/types';
 
@@ -13,6 +14,7 @@ interface LightboxState { item: GalleryItem; imgIdx: number }
 
 export function FeedPage() {
   const { user } = useAuth();
+  const { getFollowing } = useLocalStore();
   const [tab, setTab] = useState<FeedTab>('for_you');
   const [feed, setFeed] = useState<GalleryItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -109,44 +111,62 @@ export function FeedPage() {
           </div>
         </motion.div>
 
-        {/* Following empty state */}
-        {tab === 'following' && !user && (
-          <motion.div className="flex flex-col items-center gap-4 py-24"
-            initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-            <p style={{ fontFamily: 'Cinzel, serif', fontSize: '1rem', color: 'rgba(255,255,255,0.25)', letterSpacing: '0.15em' }}>
-              Sign in to follow creators
-            </p>
-          </motion.div>
-        )}
+        {/* Following empty/filter states */}
+        {(() => {
+          const followed = getFollowing();
+          const visibleFeed = tab === 'following'
+            ? feed.filter(it => followed.includes(it.user_name ?? ''))
+            : feed;
 
-        {tab === 'following' && user && feed.length === 0 && !loading && (
-          <motion.div className="flex flex-col items-center gap-4 py-24"
-            initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-            <p style={{ fontFamily: 'Cinzel, serif', fontSize: '1rem', color: 'rgba(255,255,255,0.25)', letterSpacing: '0.15em' }}>
-              Discover creators in the gallery and follow them
-            </p>
-          </motion.div>
-        )}
-
-        {/* Feed grid */}
-        {(tab !== 'following' || user) && (
-          <motion.div
-            className="grid gap-4"
-            style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))' }}
-            initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.4 }}>
-            {feed.map((item, i) => (
-              <motion.div key={item.request_id}
-                initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.4, delay: Math.min(i * 0.04, 0.4) }}>
-                <PromptCard
-                  item={item}
-                  baseLikes={Math.floor(Math.random() * 40)}
-                  onClick={() => setLightbox({ item, imgIdx: 0 })}
-                />
+          if (tab === 'following' && followed.length === 0 && !loading) {
+            return (
+              <motion.div className="flex flex-col items-center gap-3 py-24"
+                initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+                <div style={{ fontSize: '2rem' }}>👥</div>
+                <p style={{ fontFamily: 'Cinzel, serif', fontSize: '1rem', color: 'rgba(255,255,255,0.25)', letterSpacing: '0.12em', textAlign: 'center' }}>
+                  You're not following anyone yet
+                </p>
+                <p style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.72rem', color: 'rgba(255,255,255,0.15)', textAlign: 'center', maxWidth: 300 }}>
+                  Hover over any creator's name on a card and click to follow them
+                </p>
               </motion.div>
-            ))}
-          </motion.div>
-        )}
+            );
+          }
+
+          if (tab === 'following' && followed.length > 0 && visibleFeed.length === 0 && !loading) {
+            return (
+              <motion.div className="flex flex-col items-center gap-3 py-24"
+                initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+                <div style={{ fontSize: '2rem' }}>🔮</div>
+                <p style={{ fontFamily: 'Cinzel, serif', fontSize: '1rem', color: 'rgba(255,255,255,0.25)', letterSpacing: '0.12em', textAlign: 'center' }}>
+                  No recent work from the {followed.length} creator{followed.length > 1 ? 's' : ''} you follow
+                </p>
+                <p style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.72rem', color: 'rgba(255,255,255,0.15)', textAlign: 'center', maxWidth: 300 }}>
+                  Try scrolling down in For You to load more posts
+                </p>
+              </motion.div>
+            );
+          }
+
+          return (
+            <motion.div
+              className="grid gap-4"
+              style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))' }}
+              initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.4 }}>
+              {visibleFeed.map((item, i) => (
+                <motion.div key={item.request_id}
+                  initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.4, delay: Math.min(i * 0.04, 0.4) }}>
+                  <PromptCard
+                    item={item}
+                    baseLikes={Math.floor(Math.random() * 40)}
+                    onClick={() => setLightbox({ item, imgIdx: 0 })}
+                  />
+                </motion.div>
+              ))}
+            </motion.div>
+          );
+        })()}
 
         {/* Loader sentinel */}
         <div ref={loaderRef} className="flex justify-center py-8">

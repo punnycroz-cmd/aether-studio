@@ -47,6 +47,8 @@ export function useLocalStore() {
   const [comments, setComments] = useState<Record<string, AetherComment[]>>(
     () => readRecord('aether_comments', {})
   );
+  // following: set of user_names the current user follows
+  const [following, setFollowing] = useState<Set<string>>(() => readSet('aether_following'));
 
   /* ── Likes ── */
   const toggleLike = useCallback((id: string) => {
@@ -171,6 +173,29 @@ export function useLocalStore() {
     return (comments[promptId] ?? []).length;
   }, [comments]);
 
+  /* ── Following ── */
+  const followUser = useCallback((userName: string) => {
+    setFollowing(prev => {
+      const next = new Set(prev);
+      next.add(userName);
+      writeSet('aether_following', next);
+      return next;
+    });
+  }, []);
+
+  const unfollowUser = useCallback((userName: string) => {
+    setFollowing(prev => {
+      const next = new Set(prev);
+      next.delete(userName);
+      writeSet('aether_following', next);
+      return next;
+    });
+  }, []);
+
+  const isFollowing = useCallback((userName: string) => following.has(userName), [following]);
+
+  const getFollowing = useCallback(() => [...following], [following]);
+
   return {
     toggleLike, getLikes, isLiked,
     toggleSave, isSaved, saved,
@@ -178,5 +203,6 @@ export function useLocalStore() {
     credits, spendCredits, earnCredits,
     toggleReaction, getReactions, getMyReaction,
     addComment, getComments, getCommentCount,
+    followUser, unfollowUser, isFollowing, getFollowing,
   };
 }
