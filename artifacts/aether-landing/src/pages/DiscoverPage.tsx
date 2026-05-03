@@ -39,6 +39,9 @@ export function DiscoverPage() {
   const [cursor, setCursor]         = useState<number | null>(null);
   const [lightboxItem, setLightboxItem] = useState<{ item: GalleryItem; imgIdx: number } | null>(null);
   const [cloneToast, setCloneToast] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [realmFilter, setRealmFilter] = useState<'all' | 'day' | 'star'>('all');
+  const [sortMode, setSortMode] = useState<'recent' | 'trending'>('recent');
   const [, navigate] = useLocation();
   const char = CHARS[activeChar];
 
@@ -90,7 +93,11 @@ export function DiscoverPage() {
     return name.split(' ').map(w => w[0]).join('').toUpperCase().slice(0, 2);
   }
 
-  const feedWithThumbs = feed.filter(item => getThumb(item));
+  const feedWithThumbs = feed
+    .filter(item => getThumb(item))
+    .filter(item => realmFilter === 'all' || item.realm === realmFilter)
+    .filter(item => !searchQuery.trim() || (item.prompt ?? '').toLowerCase().includes(searchQuery.toLowerCase()) || (item.user_name ?? '').toLowerCase().includes(searchQuery.toLowerCase()))
+    .sort(() => sortMode === 'trending' ? Math.random() - 0.5 : 0);
 
   return (
     <div className="min-h-screen" style={{ background: '#080c1a' }}>
@@ -183,12 +190,66 @@ export function DiscoverPage() {
         {/* ── COMMUNITY FEED ── */}
         <div style={{ background: 'rgba(0,0,0,0.35)', borderTop: '1px solid rgba(139,92,246,0.1)', borderBottom: '1px solid rgba(139,92,246,0.1)' }}>
           <div className="max-w-7xl mx-auto px-8 py-12">
-            <div className="flex items-center gap-4 mb-8">
+            <div className="flex items-center gap-4 mb-6">
               <div style={{ height: 1, flex: 1, background: 'linear-gradient(90deg,rgba(139,92,246,0.35),transparent)' }} />
               <h2 style={{ fontFamily: 'Cinzel, serif', fontSize: '0.88rem', color: 'rgba(255,255,255,0.45)', letterSpacing: '0.28em', textTransform: 'uppercase', whiteSpace: 'nowrap' }}>
                 Global Discovery
               </h2>
               <div style={{ height: 1, flex: 1, background: 'linear-gradient(270deg,rgba(139,92,246,0.35),transparent)' }} />
+            </div>
+
+            {/* Search + Filter bar */}
+            <div className="flex flex-wrap items-center gap-3 mb-8">
+              {/* Search input */}
+              <div className="relative flex-1 min-w-[200px]">
+                <svg className="absolute left-3.5 top-1/2 -translate-y-1/2" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.25)" strokeWidth="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+                <input
+                  value={searchQuery}
+                  onChange={e => setSearchQuery(e.target.value)}
+                  placeholder="Search prompts, creators…"
+                  className="w-full pl-9 pr-4 py-2 rounded-xl outline-none"
+                  style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.78rem', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.09)', color: '#f8fafc' }}
+                />
+              </div>
+
+              {/* Realm filter */}
+              <div className="flex gap-1 p-1 rounded-xl" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.07)' }}>
+                {(['all','day','star'] as const).map(r => (
+                  <button key={r} onClick={() => setRealmFilter(r)}
+                    className="px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-widest transition-all duration-200"
+                    style={{
+                      fontFamily: 'Outfit, sans-serif',
+                      background: realmFilter === r ? (r === 'day' ? 'rgba(16,185,129,0.18)' : r === 'star' ? 'rgba(139,92,246,0.18)' : 'rgba(255,255,255,0.08)') : 'transparent',
+                      color: realmFilter === r ? (r === 'day' ? '#10b981' : r === 'star' ? '#8b5cf6' : '#f8fafc') : 'rgba(255,255,255,0.3)',
+                      border: realmFilter === r ? `1px solid ${r === 'day' ? 'rgba(16,185,129,0.35)' : r === 'star' ? 'rgba(139,92,246,0.35)' : 'rgba(255,255,255,0.15)'}` : '1px solid transparent',
+                    }}>
+                    {r === 'all' ? 'All' : r === 'day' ? '☀ Day' : '★ Star'}
+                  </button>
+                ))}
+              </div>
+
+              {/* Sort toggle */}
+              <div className="flex gap-1 p-1 rounded-xl" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.07)' }}>
+                {(['recent','trending'] as const).map(s => (
+                  <button key={s} onClick={() => setSortMode(s)}
+                    className="px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-widest transition-all duration-200"
+                    style={{
+                      fontFamily: 'Outfit, sans-serif',
+                      background: sortMode === s ? 'rgba(139,92,246,0.15)' : 'transparent',
+                      color: sortMode === s ? '#8b5cf6' : 'rgba(255,255,255,0.3)',
+                      border: sortMode === s ? '1px solid rgba(139,92,246,0.3)' : '1px solid transparent',
+                    }}>
+                    {s === 'recent' ? '⏱ Recent' : '🔥 Trending'}
+                  </button>
+                ))}
+              </div>
+
+              {/* Result count */}
+              {(searchQuery || realmFilter !== 'all') && (
+                <span style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.65rem', color: 'rgba(255,255,255,0.25)', letterSpacing: '0.08em' }}>
+                  {feedWithThumbs.length} results
+                </span>
+              )}
             </div>
 
             {/* Feed loading skeleton */}
