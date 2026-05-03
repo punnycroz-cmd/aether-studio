@@ -1,5 +1,6 @@
 import { motion } from 'framer-motion';
-import lanternImg from '@assets/favicon.webp';
+
+const mascotImg = `${import.meta.env.BASE_URL}assets/mascot.png`;
 
 const LINKS = [
   { label: 'The Forge', href: '#forge' },
@@ -24,7 +25,7 @@ export function SiteNav({ activeSection }: { activeSection: number }) {
     >
       {/* Brand mark */}
       <a href="#hero" className="flex items-center gap-3 no-underline">
-        <img src={lanternImg} alt="Aether Studio" className="w-8 h-8 object-contain" />
+        <img src={mascotImg} alt="Aether Studio" className="w-8 h-8 object-contain" />
         <span
           className="text-sm font-semibold tracking-[0.25em] uppercase"
           style={{

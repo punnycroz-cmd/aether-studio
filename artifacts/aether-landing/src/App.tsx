@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion, useScroll, useTransform, AnimatePresence } from 'framer-motion';
-import lanternImg from '@assets/favicon.webp';
+const mascotImg = `${import.meta.env.BASE_URL}assets/mascot.png`;
 import { HeroSection } from './components/sections/HeroSection';
 import { ForgeSection } from './components/sections/ForgeSection';
 import { VaultSection } from './components/sections/VaultSection';
@@ -63,7 +63,7 @@ export default function App() {
         transition={{ duration: 1.8, ease: [0.16, 1, 0.3, 1] }}
       >
         <motion.img
-          src={lanternImg}
+          src={mascotImg}
           alt=""
           className="w-full h-full object-contain drop-shadow-2xl"
           animate={{ y: [0, -14, 0], rotate: [0, 5, -5, 0] }}

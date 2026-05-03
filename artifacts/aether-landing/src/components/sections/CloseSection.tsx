@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { motion, useInView } from 'framer-motion';
-import lanternImg from '@assets/favicon.webp';
+const mascotImg = `${import.meta.env.BASE_URL}assets/mascot.png`;
 
 const TITLE = 'AETHER STUDIO';
 
@@ -61,7 +61,7 @@ export function CloseSection() {
           y: inView ? { duration: 5, repeat: Infinity, ease: 'easeInOut' } : {},
         }}
       >
-        <img src={lanternImg} alt="Aether Studio" className="w-full h-full object-contain drop-shadow-2xl" />
+        <img src={mascotImg} alt="Aether Studio" className="w-full h-full object-contain drop-shadow-2xl" />
         <motion.div
           className="absolute inset-0 rounded-full blur-2xl -z-10"
           style={{ background: 'rgba(246,227,186,0.25)' }}
