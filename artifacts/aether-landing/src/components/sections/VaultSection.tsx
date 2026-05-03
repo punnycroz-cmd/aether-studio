@@ -1,7 +1,5 @@
 import { useRef } from 'react';
 import { motion, useInView } from 'framer-motion';
-import screenshotImg from '@assets/screenshot-1777781032747.png';
-
 export function VaultSection() {
   const ref = useRef<HTMLElement>(null);
   const inView = useInView(ref, { once: false, amount: 0.4 });
@@ -59,7 +57,7 @@ export function VaultSection() {
           animate={inView ? { opacity: 1, rotateX: 0, y: 0 } : { opacity: 0, rotateX: -18, y: 50 }}
           transition={{ duration: 1.2, ease: [0.16, 1, 0.3, 1], delay: 0.15 }}
         >
-          <img src={screenshotImg} className="w-full h-auto block" alt="Aether Studio Gallery" />
+          <img src={`${import.meta.env.BASE_URL}assets/vault-gallery.png`} className="w-full h-auto block" alt="Aether Studio Gallery" />
         </motion.div>
 
         <motion.p
