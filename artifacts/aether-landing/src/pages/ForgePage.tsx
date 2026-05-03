@@ -108,6 +108,22 @@ export function ForgePage() {
     }
   }, [stopPoll]);
 
+  async function guestMockGenerate() {
+    setGenStatus('processing');
+    const aspectMap: Record<string, string> = {
+      '1:1': '512/512', '16:9': '512/288', '5:2': '512/205',
+      '4:5': '410/512', '4:7': '292/512',
+    };
+    const [w, h] = (aspectMap[aspect] ?? '512/512').split('/');
+    const baseSeed = Array.from(prompt).reduce((a, c) => a + c.charCodeAt(0), 0);
+    await new Promise(r => setTimeout(r, 2800));
+    const imgs = [0, 13, 27, 41].map(
+      offset => `https://picsum.photos/seed/${baseSeed + offset}/${w}/${h}`
+    );
+    setImages(imgs);
+    setGenStatus('done');
+  }
+
   async function manifest() {
     if (genStatus === 'pending' || genStatus === 'processing') return;
     if (!prompt.trim()) return;
@@ -116,6 +132,11 @@ export function ForgePage() {
     setImages([]);
     setErrorMsg(null);
     setRequestId(null);
+
+    if (user?.isGuest) {
+      await guestMockGenerate();
+      return;
+    }
 
     try {
       const body = {
