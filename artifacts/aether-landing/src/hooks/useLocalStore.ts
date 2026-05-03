@@ -33,6 +33,29 @@ export interface RemixParent {
   parentAuthor: string;
 }
 
+export interface CageMatchReplay {
+  id: string;
+  roomName: string;
+  targetTheme: string;
+  targetPrompt: string;
+  targetImage: string | null;
+  playerPrompt: string;
+  playerModel: string;
+  score: number;
+  won: boolean;
+  createdAt: string;
+}
+
+export interface CageQuest {
+  id: string;
+  label: string;
+  reward: number;
+  progress: number;
+  goal: number;
+  completed: boolean;
+  icon: string;
+}
+
 function readSet(key: string): Set<string> {
   try { return new Set(JSON.parse(localStorage.getItem(key) ?? '[]')); }
   catch { return new Set(); }
@@ -83,6 +106,18 @@ export function useLocalStore() {
   const [boards, setBoards] = useState<AetherBoard[]>(
     () => readRecord('aether_boards', [])
   );
+  const [cageHistory, setCageHistory] = useState<CageMatchReplay[]>(
+    () => readRecord('aether_cage_history', [])
+  );
+  const [cageQuests, setCageQuests] = useState<CageQuest[]>(() => {
+    const existing = readRecord<CageQuest[]>('aether_cage_quests', []);
+    return existing.length > 0 ? existing : [
+      { id: 'play', label: 'Play 1 Cage Match', reward: 20, progress: 0, goal: 1, completed: false, icon: '⚔' },
+      { id: 'win', label: 'Win a Cage Match', reward: 35, progress: 0, goal: 1, completed: false, icon: '🏆' },
+      { id: 'watch', label: 'Watch 2 Live Matches', reward: 15, progress: 0, goal: 2, completed: false, icon: '👁' },
+      { id: 'share', label: 'Share 1 Replay', reward: 10, progress: 0, goal: 1, completed: false, icon: '↗' },
+    ];
+  });
 
   /* ── Likes ── */
   const toggleLike = useCallback((id: string) => {
@@ -330,6 +365,30 @@ export function useLocalStore() {
     });
   }, []);
 
+  const addCageReplay = useCallback((replay: Omit<CageMatchReplay, 'id' | 'createdAt'>) => {
+    setCageHistory(prev => {
+      const updated = [{
+        ...replay,
+        id: `cage-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        createdAt: new Date().toISOString(),
+      }, ...prev].slice(0, 20);
+      localStorage.setItem('aether_cage_history', JSON.stringify(updated));
+      return updated;
+    });
+  }, []);
+
+  const updateCageQuest = useCallback((id: string, delta = 1) => {
+    setCageQuests(prev => {
+      const updated = prev.map(q => {
+        if (q.id !== id || q.completed) return q;
+        const progress = Math.min(q.goal, q.progress + delta);
+        return { ...q, progress, completed: progress >= q.goal };
+      });
+      localStorage.setItem('aether_cage_quests', JSON.stringify(updated));
+      return updated;
+    });
+  }, []);
+
   return {
     toggleLike, getLikes, isLiked,
     toggleSave, isSaved, saved,
@@ -343,5 +402,6 @@ export function useLocalStore() {
     ratePrompt, getRating, getMyRating, getRatingsSortable,
     setRemixParent, getRemixParent, getRemixAncestors,
     boards, createBoard, addToBoard, removeFromBoard, deleteBoard,
+    cageHistory, addCageReplay, cageQuests, updateCageQuest,
   };
 }
