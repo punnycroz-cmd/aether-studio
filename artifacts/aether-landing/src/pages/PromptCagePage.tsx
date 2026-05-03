@@ -5,6 +5,7 @@ import { SiteNav } from '../components/SiteNav';
 import { useLocalStore } from '../hooks/useLocalStore';
 import { useAuth } from '../hooks/useAuth';
 import { apiFetch } from '../lib/api';
+import { toPng } from 'html-to-image';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -218,7 +219,7 @@ function RoomCard({ room, onJoin, onSpectate }: { room: Room; onJoin: (r: Room) 
 
 export function PromptCagePage() {
   const { user } = useAuth();
-  const { credits } = useLocalStore();
+  const { credits, earnCredits, spendCredits, cageHistory, addCageReplay, cageQuests, updateCageQuest } = useLocalStore();
   const [, navigate] = useLocation();
 
   const [phase, setPhase]           = useState<GamePhase>('lobby');
@@ -258,6 +259,13 @@ export function PromptCagePage() {
   const [createName, setCreateName]   = useState('');
   const [createFee, setCreateFee]     = useState(10);
   const [createTime, setCreateTime]   = useState(120);
+
+  // Quests + Share
+  const [claimedQuests, setClaimedQuests] = useState<Set<string>>(new Set());
+  const [shareExporting, setShareExporting] = useState(false);
+  const [shareMsg, setShareMsg] = useState<string | null>(null);
+  const shareCardRef = useRef<HTMLDivElement>(null);
+  const replaySavedRef = useRef(false);
 
   // Pre-load gallery pool
   useEffect(() => {
@@ -432,6 +440,69 @@ export function PromptCagePage() {
 
   const winner = scoredResults[0];
   const myScore = scoredResults.find(s => !s.isBot)?.score ?? 0;
+  const myResult = scoredResults.find(s => !s.isBot);
+  const playerWon = !!winner && !winner.isBot;
+
+  // ── Save replay + award quests when results arrive ─────────────────────────
+
+  useEffect(() => {
+    if (phase !== 'results' || replaySavedRef.current) return;
+    if (!activeRoom || scoredResults.length === 0) return;
+    replaySavedRef.current = true;
+
+    addCageReplay({
+      roomName: activeRoom.name,
+      targetTheme: activeRoom.targetTheme,
+      targetPrompt: targetPrompt ?? activeRoom.targetTheme,
+      targetImage: targetImage ?? null,
+      playerPrompt: myPrompt,
+      playerModel: selectedModel.name,
+      score: myScore,
+      won: playerWon,
+    });
+
+    updateCageQuest('play', 1);
+    if (playerWon) {
+      updateCageQuest('win', 1);
+      if (activeRoom.prize > 0) earnCredits(Math.floor(activeRoom.prize * 0.6));
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase]);
+
+  // Reset replaySavedRef when going back to lobby
+  useEffect(() => {
+    if (phase === 'lobby') replaySavedRef.current = false;
+  }, [phase]);
+
+  // ── Quest claim ────────────────────────────────────────────────────────────
+
+  const claimQuest = (id: string) => {
+    const quest = cageQuests.find(q => q.id === id);
+    if (!quest || !quest.completed || claimedQuests.has(id)) return;
+    setClaimedQuests(prev => new Set(prev).add(id));
+    earnCredits(quest.reward);
+  };
+
+  // ── Share card export ──────────────────────────────────────────────────────
+
+  const exportShareCard = async () => {
+    if (!shareCardRef.current || shareExporting) return;
+    setShareExporting(true);
+    setShareMsg(null);
+    try {
+      const dataUrl = await toPng(shareCardRef.current, { cacheBust: true, pixelRatio: 2 });
+      const link = document.createElement('a');
+      link.download = `cage-result-${Date.now()}.png`;
+      link.href = dataUrl;
+      link.click();
+      updateCageQuest('share', 1);
+      setShareMsg('Card saved!');
+    } catch {
+      setShareMsg('Export failed — try again');
+    } finally {
+      setShareExporting(false);
+    }
+  };
 
   // ── Spectate ───────────────────────────────────────────────────────────────
 
@@ -580,6 +651,98 @@ export function PromptCagePage() {
                   ))}
                 </div>
               </motion.div>
+
+              {/* ── Daily Quests ── */}
+              <motion.div className="mt-7 p-4 rounded-2xl" style={{ background: 'rgba(246,192,67,0.04)', border: '1px solid rgba(246,192,67,0.14)' }}
+                initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.5 }}>
+                <div className="flex items-center gap-2 mb-4">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="#f6c043"><path d="M12 2L9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2z"/></svg>
+                  <span style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.6rem', letterSpacing: '0.2em', textTransform: 'uppercase', color: 'rgba(246,192,67,0.8)' }}>Daily Quests</span>
+                  <span style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.5rem', color: 'rgba(255,255,255,0.2)', marginLeft: 'auto' }}>Resets daily · claim rewards below</span>
+                </div>
+                <div className="space-y-2.5">
+                  {cageQuests.map(q => {
+                    const claimed = claimedQuests.has(q.id);
+                    const canClaim = q.completed && !claimed;
+                    return (
+                      <div key={q.id} className="flex items-center gap-3">
+                        <span style={{ fontSize: '1rem', width: 20, flexShrink: 0 }}>{q.icon}</span>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2 mb-1">
+                            <span style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.62rem', color: claimed ? 'rgba(255,255,255,0.3)' : q.completed ? '#10b981' : 'rgba(255,255,255,0.7)' }}>{q.label}</span>
+                            {claimed && <span style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.45rem', color: 'rgba(255,255,255,0.2)', textTransform: 'uppercase', letterSpacing: '0.1em' }}>Claimed</span>}
+                          </div>
+                          <div className="h-1 rounded-full overflow-hidden" style={{ background: 'rgba(255,255,255,0.06)' }}>
+                            <div className="h-full rounded-full transition-all duration-700"
+                              style={{ width: `${(q.progress / q.goal) * 100}%`, background: claimed ? 'rgba(255,255,255,0.15)' : q.completed ? '#10b981' : 'rgba(246,192,67,0.5)' }} />
+                          </div>
+                          <span style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.48rem', color: 'rgba(255,255,255,0.2)', marginTop: 2, display: 'block' }}>{q.progress}/{q.goal}</span>
+                        </div>
+                        <motion.button
+                          onClick={() => claimQuest(q.id)}
+                          disabled={!canClaim}
+                          className="flex items-center gap-1.5 px-3 py-1 rounded-lg flex-shrink-0"
+                          style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.55rem', fontWeight: 700, cursor: canClaim ? 'pointer' : 'default',
+                            background: canClaim ? 'rgba(246,192,67,0.15)' : 'rgba(255,255,255,0.04)',
+                            border: `1px solid ${canClaim ? 'rgba(246,192,67,0.4)' : 'rgba(255,255,255,0.07)'}`,
+                            color: canClaim ? '#f6c043' : 'rgba(255,255,255,0.2)',
+                          }}
+                          whileHover={canClaim ? { scale: 1.05 } : {}} whileTap={canClaim ? { scale: 0.95 } : {}}>
+                          +{q.reward}
+                          <svg width="7" height="7" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2z"/></svg>
+                        </motion.button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </motion.div>
+
+              {/* ── Match History ── */}
+              {cageHistory.length > 0 && (
+                <motion.div className="mt-5 p-4 rounded-2xl" style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.07)' }}
+                  initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.6 }}>
+                  <div className="flex items-center gap-2 mb-4">
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.4)" strokeWidth="1.8"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+                    <span style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.6rem', letterSpacing: '0.2em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.35)' }}>Match History</span>
+                    <span style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.5rem', color: 'rgba(255,255,255,0.15)', marginLeft: 'auto' }}>Last {Math.min(cageHistory.length, 5)} of {cageHistory.length}</span>
+                  </div>
+                  <div className="space-y-2">
+                    {cageHistory.slice(0, 5).map(r => (
+                      <div key={r.id} className="flex items-center gap-3 p-2.5 rounded-xl"
+                        style={{ background: r.won ? 'rgba(16,185,129,0.04)' : 'rgba(255,255,255,0.02)', border: `1px solid ${r.won ? 'rgba(16,185,129,0.18)' : 'rgba(255,255,255,0.06)'}` }}>
+                        {r.targetImage ? (
+                          <div className="w-9 h-9 rounded-lg overflow-hidden flex-shrink-0">
+                            <img src={r.targetImage} alt="" className="w-full h-full object-cover" />
+                          </div>
+                        ) : (
+                          <div className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0"
+                            style={{ background: 'rgba(255,255,255,0.05)', fontSize: '1rem' }}>
+                            {r.won ? '🏆' : '⚔'}
+                          </div>
+                        )}
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2 mb-0.5">
+                            <span style={{ fontFamily: 'Cinzel, serif', fontSize: '0.62rem', color: '#f8fafc', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.roomName}</span>
+                            <span className="px-1.5 py-0.5 rounded flex-shrink-0" style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.43rem', letterSpacing: '0.08em', textTransform: 'uppercase',
+                              background: r.won ? 'rgba(16,185,129,0.12)' : 'rgba(255,255,255,0.06)',
+                              color: r.won ? '#10b981' : 'rgba(255,255,255,0.3)' }}>
+                              {r.won ? 'WIN' : 'LOSS'}
+                            </span>
+                          </div>
+                          <p style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.52rem', color: 'rgba(255,255,255,0.25)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            "{r.playerPrompt.slice(0, 60)}{r.playerPrompt.length > 60 ? '…' : ''}"
+                          </p>
+                        </div>
+                        <div className="text-right flex-shrink-0">
+                          <div style={{ fontFamily: 'Cinzel, serif', fontSize: '1.1rem', color: r.score >= 75 ? '#10b981' : r.score >= 55 ? '#f6c043' : '#9ca3af' }}>{r.score}</div>
+                          <div style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.45rem', color: 'rgba(255,255,255,0.15)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>score</div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </motion.div>
+              )}
+
             </motion.div>
           )}
 
@@ -924,6 +1087,115 @@ export function PromptCagePage() {
                   <p style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.55rem', color: 'rgba(255,255,255,0.18)', marginTop: 6 }}>Your score: {myScore}% similarity · Study it to craft better prompts next round</p>
                 </motion.div>
               )}
+
+              {/* ── Share Card ── */}
+              <motion.div className="mb-6" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.75 }}>
+                <div style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.52rem', letterSpacing: '0.18em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.2)', marginBottom: 10 }}>Share Card</div>
+
+                {/* Hidden card used for PNG export */}
+                <div style={{ position: 'absolute', left: '-9999px', top: 0, pointerEvents: 'none' }}>
+                  <div ref={shareCardRef} style={{ width: 480, background: '#07101c', borderRadius: 20, overflow: 'hidden', padding: '28px 24px 24px', fontFamily: 'Outfit, sans-serif', border: '1px solid rgba(239,68,68,0.25)' }}>
+                    {/* Top bar */}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 18 }}>
+                      <div style={{ width: 32, height: 32, borderRadius: 10, background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14 }}>⚔</div>
+                      <div>
+                        <div style={{ fontSize: 13, fontWeight: 700, color: '#f8fafc', letterSpacing: '0.05em' }}>Prompt Cage</div>
+                        <div style={{ fontSize: 10, color: 'rgba(255,255,255,0.3)', letterSpacing: '0.08em' }}>aetherstudio.art</div>
+                      </div>
+                      <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 6, padding: '4px 12px', borderRadius: 20, background: playerWon ? 'rgba(246,192,67,0.1)' : 'rgba(139,92,246,0.1)', border: `1px solid ${playerWon ? 'rgba(246,192,67,0.4)' : 'rgba(139,92,246,0.4)'}` }}>
+                        <span style={{ fontSize: 13 }}>{playerWon ? '🏆' : '⚔'}</span>
+                        <span style={{ fontSize: 11, fontWeight: 700, color: playerWon ? '#f6c043' : '#8b5cf6', letterSpacing: '0.06em' }}>{playerWon ? 'WINNER' : 'PLAYED'}</span>
+                      </div>
+                    </div>
+
+                    {/* Images row */}
+                    <div style={{ display: 'flex', gap: 12, marginBottom: 16 }}>
+                      <div style={{ flex: 1 }}>
+                        <div style={{ fontSize: 9, color: 'rgba(239,68,68,0.6)', letterSpacing: '0.15em', textTransform: 'uppercase', marginBottom: 6 }}>Target</div>
+                        <div style={{ width: '100%', aspectRatio: '1', borderRadius: 12, overflow: 'hidden', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(239,68,68,0.2)' }}>
+                          {targetImage && <img src={targetImage} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} crossOrigin="anonymous" />}
+                        </div>
+                      </div>
+                      <div style={{ flex: 1 }}>
+                        <div style={{ fontSize: 9, color: 'rgba(16,185,129,0.6)', letterSpacing: '0.15em', textTransform: 'uppercase', marginBottom: 6 }}>My Attempt</div>
+                        <div style={{ width: '100%', aspectRatio: '1', borderRadius: 12, overflow: 'hidden', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(16,185,129,0.2)' }}>
+                          {(myResult?.imageUrl ?? myGenImage) && <img src={myResult?.imageUrl ?? myGenImage ?? ''} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} crossOrigin="anonymous" />}
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4 }}>
+                        <div style={{ fontSize: 28, fontWeight: 700, color: myScore >= 75 ? '#10b981' : myScore >= 55 ? '#f6c043' : '#9ca3af', letterSpacing: '-0.02em' }}>{myScore}</div>
+                        <div style={{ fontSize: 8, color: 'rgba(255,255,255,0.25)', textTransform: 'uppercase', letterSpacing: '0.1em' }}>similarity</div>
+                      </div>
+                    </div>
+
+                    {/* Prompt */}
+                    <div style={{ background: 'rgba(255,255,255,0.03)', borderRadius: 10, padding: '8px 12px', marginBottom: 14, border: '1px solid rgba(255,255,255,0.07)' }}>
+                      <div style={{ fontSize: 9, color: 'rgba(255,255,255,0.25)', letterSpacing: '0.12em', textTransform: 'uppercase', marginBottom: 4 }}>My Prompt</div>
+                      <div style={{ fontSize: 10, color: 'rgba(255,255,255,0.5)', lineHeight: 1.5, fontStyle: 'italic' }}>"{myPrompt.slice(0, 120)}{myPrompt.length > 120 ? '…' : ''}"</div>
+                    </div>
+
+                    {/* Footer */}
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <div style={{ fontSize: 9, color: 'rgba(255,255,255,0.2)' }}>{activeRoom?.name} · {selectedModel.name}</div>
+                      <div style={{ fontSize: 9, color: 'rgba(255,255,255,0.15)' }}>Prompt Cage by Aether Studio</div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Preview visible card */}
+                <div className="rounded-2xl overflow-hidden" style={{ border: '1px solid rgba(255,255,255,0.07)', background: 'rgba(255,255,255,0.02)' }}>
+                  <div className="flex items-center justify-between px-4 py-3" style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
+                    <div className="flex items-center gap-2">
+                      <span style={{ fontSize: '0.85rem' }}>⚔</span>
+                      <span style={{ fontFamily: 'Cinzel, serif', fontSize: '0.65rem', color: '#f8fafc' }}>Result Card</span>
+                    </div>
+                    <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full"
+                      style={{ background: playerWon ? 'rgba(246,192,67,0.1)' : 'rgba(139,92,246,0.1)', border: `1px solid ${playerWon ? 'rgba(246,192,67,0.35)' : 'rgba(139,92,246,0.35)'}` }}>
+                      <span style={{ fontSize: '0.7rem' }}>{playerWon ? '🏆' : '⚔'}</span>
+                      <span style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.5rem', fontWeight: 700, color: playerWon ? '#f6c043' : '#8b5cf6', letterSpacing: '0.1em', textTransform: 'uppercase' }}>{playerWon ? 'Winner' : 'Played'}</span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-4 p-4">
+                    {targetImage && (
+                      <div className="w-14 h-14 rounded-xl overflow-hidden flex-shrink-0" style={{ border: '1px solid rgba(239,68,68,0.25)' }}>
+                        <img src={targetImage} alt="" className="w-full h-full object-cover" />
+                      </div>
+                    )}
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.58rem', color: 'rgba(255,255,255,0.4)', lineHeight: 1.5, fontStyle: 'italic' }}>"{myPrompt.slice(0, 80)}{myPrompt.length > 80 ? '…' : ''}"</div>
+                      <div style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.5rem', color: 'rgba(255,255,255,0.2)', marginTop: 4 }}>{selectedModel.name} · {activeRoom?.name}</div>
+                    </div>
+                    <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                      <div style={{ fontFamily: 'Cinzel, serif', fontSize: '1.6rem', color: myScore >= 75 ? '#10b981' : myScore >= 55 ? '#f6c043' : '#9ca3af', lineHeight: 1 }}>{myScore}</div>
+                      <div style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.45rem', color: 'rgba(255,255,255,0.2)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>similarity</div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-3 mt-3">
+                  <motion.button onClick={exportShareCard} disabled={shareExporting}
+                    className="flex items-center gap-2 px-4 py-2 rounded-xl"
+                    style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.6rem', fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase',
+                      background: shareExporting ? 'rgba(255,255,255,0.04)' : 'rgba(139,92,246,0.12)',
+                      border: `1px solid ${shareExporting ? 'rgba(255,255,255,0.07)' : 'rgba(139,92,246,0.35)'}`,
+                      color: shareExporting ? 'rgba(255,255,255,0.25)' : '#a78bfa', cursor: shareExporting ? 'default' : 'pointer' }}
+                    whileHover={!shareExporting ? { background: 'rgba(139,92,246,0.2)' } : {}}
+                    whileTap={!shareExporting ? { scale: 0.95 } : {}}>
+                    {shareExporting ? (
+                      <svg className="animate-spin" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+                    ) : (
+                      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                    )}
+                    {shareExporting ? 'Exporting…' : 'Download PNG'}
+                  </motion.button>
+                  {shareMsg && (
+                    <motion.span initial={{ opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }}
+                      style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.55rem', color: shareMsg.includes('failed') ? '#f87171' : '#10b981' }}>
+                      {shareMsg}
+                    </motion.span>
+                  )}
+                </div>
+              </motion.div>
 
               <div className="flex gap-3 justify-center">
                 <motion.button onClick={resetToLobby}
