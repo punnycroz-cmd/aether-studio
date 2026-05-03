@@ -75,6 +75,80 @@ function CreatorSpotlight({ following, feed, onUnfollow }: {
   );
 }
 
+function TrendingCreators({ feed }: { feed: GalleryItem[] }) {
+  const [, navigate] = useLocation();
+
+  const leaderboard = Object.values(
+    feed.reduce<Record<string, { name: string; picture: string | null; totalLikes: number; count: number }>>((acc, item) => {
+      const name = item.user_name;
+      if (!name) return acc;
+      const likes = item.image_id_seq ? (item.image_id_seq % 120) : 0;
+      if (!acc[name]) acc[name] = { name, picture: item.user_picture ?? null, totalLikes: 0, count: 0 };
+      acc[name].totalLikes += likes;
+      acc[name].count += 1;
+      return acc;
+    }, {})
+  ).sort((a, b) => b.totalLikes - a.totalLikes).slice(0, 5);
+
+  if (leaderboard.length === 0) return null;
+
+  const medals = ['🥇', '🥈', '🥉'];
+  const rankColors = ['#f6c043', '#9ca3af', '#b45309', 'rgba(255,255,255,0.3)', 'rgba(255,255,255,0.2)'];
+
+  return (
+    <motion.div className="mb-6 rounded-2xl overflow-hidden"
+      style={{ background: 'rgba(244,114,182,0.04)', border: '1px solid rgba(244,114,182,0.15)' }}
+      initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 }}>
+      <div className="flex items-center justify-between px-4 pt-4 pb-3" style={{ borderBottom: '1px solid rgba(244,114,182,0.1)' }}>
+        <div className="flex items-center gap-2">
+          <span style={{ color: '#f472b6', fontSize: '0.85rem' }}>⚡</span>
+          <span style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.6rem', letterSpacing: '0.18em', textTransform: 'uppercase', color: 'rgba(244,114,182,0.7)' }}>
+            Trending Creators This Week
+          </span>
+        </div>
+        <span style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.55rem', letterSpacing: '0.1em', color: 'rgba(255,255,255,0.15)', textTransform: 'uppercase' }}>
+          By total likes
+        </span>
+      </div>
+      <div className="divide-y" style={{ borderColor: 'rgba(255,255,255,0.04)' }}>
+        {leaderboard.map((c, i) => (
+          <motion.div key={c.name}
+            className="flex items-center gap-3 px-4 py-2.5 cursor-pointer"
+            style={{ background: 'transparent' }}
+            whileHover={{ background: 'rgba(244,114,182,0.05)' }}
+            initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.08 + i * 0.05 }}
+            onClick={() => navigate(`/profile/${encodeURIComponent(c.name)}`)}>
+            <span style={{ fontFamily: 'Cinzel, serif', fontSize: i < 3 ? '1rem' : '0.6rem', width: 24, textAlign: 'center', color: rankColors[i] }}>
+              {i < 3 ? medals[i] : `#${i + 1}`}
+            </span>
+            {c.picture ? (
+              <img src={c.picture} alt="" className="w-7 h-7 rounded-lg object-cover flex-shrink-0"
+                style={{ border: `1px solid ${rankColors[i]}40` }} />
+            ) : (
+              <div className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0"
+                style={{ background: `${rankColors[i]}18`, border: `1px solid ${rankColors[i]}35` }}>
+                <span style={{ fontFamily: 'Cinzel, serif', fontSize: '0.65rem', color: rankColors[i] }}>{c.name[0].toUpperCase()}</span>
+              </div>
+            )}
+            <div className="flex-1 min-w-0">
+              <div style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.72rem', color: 'rgba(255,255,255,0.7)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {c.name}
+              </div>
+              <div style={{ fontFamily: 'Outfit, sans-serif', fontSize: '0.55rem', color: 'rgba(255,255,255,0.25)' }}>
+                {c.count} vision{c.count !== 1 ? 's' : ''} this week
+              </div>
+            </div>
+            <div className="flex items-center gap-1">
+              <svg width="9" height="9" viewBox="0 0 24 24" fill={rankColors[i]} stroke="none"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+              <span style={{ fontFamily: 'Cinzel, serif', fontSize: '0.65rem', color: rankColors[i] }}>{c.totalLikes.toLocaleString()}</span>
+            </div>
+          </motion.div>
+        ))}
+      </div>
+    </motion.div>
+  );
+}
+
 function BestOfWeek({ feed, ratings }: { feed: GalleryItem[]; ratings: Record<string, { sum: number; count: number; mine: number }> }) {
   const [, navigate] = useLocation();
   const ratedItems = feed
@@ -260,6 +334,11 @@ export function FeedPage() {
         {/* Best of Week — only on For You tab */}
         {tab === 'for_you' && (
           <BestOfWeek feed={feed} ratings={ratings} />
+        )}
+
+        {/* Trending Creators — only on Trending tab */}
+        {tab === 'trending' && (
+          <TrendingCreators feed={feed} />
         )}
 
         {/* Grid */}

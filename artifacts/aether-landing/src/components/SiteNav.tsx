@@ -12,6 +12,7 @@ const TABS = [
   { label: 'Discover',   path: '/discover',   accent: '#8b5cf6' },
   { label: 'Store',      path: '/store',      accent: '#f6c043' },
   { label: 'Challenges', path: '/challenges', accent: '#f472b6' },
+  { label: '🔒 Cage',   path: '/cage',       accent: '#ef4444' },
 ];
 
 export function SiteNav({ activeSection = 0 }: { activeSection?: number }) {
